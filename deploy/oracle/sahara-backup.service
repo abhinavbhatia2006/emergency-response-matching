@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Sahara database
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/sahara/deploy/oracle
+ExecStart=/usr/bin/bash cloud.sh backup
+UMask=0077

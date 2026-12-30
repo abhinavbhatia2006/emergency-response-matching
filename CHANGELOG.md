@@ -1,5 +1,10 @@
 # Release history
 
+## 1.1.0
+
+- Added a single-host Oracle Cloud deployment for Arm with native PostGIS, automatic HTTPS, dedicated migration credentials and scheduled database backups.
+- Added an Arm verification job for TLS, secure sign-in, database privileges, recovery and repeat deployment.
+
 ## 1.0.1
 
 - Pinned supported GitHub Actions releases and added a disposable Kubernetes deployment test.

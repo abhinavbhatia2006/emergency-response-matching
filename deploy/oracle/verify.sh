@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -m)" == aarch64 && ! -e private ]]
 export COMPOSE_PROJECT_NAME="sahara-test-$GITHUB_RUN_ID"
+bash -n install.sh
+systemd-analyze verify ./sahara-backup.service ./sahara-backup.timer
 dc() { docker compose --env-file private/settings "$@"; }
 trap 'dc down -v --remove-orphans' EXIT
 bash cloud.sh deploy localhost
