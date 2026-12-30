@@ -1,5 +1,11 @@
 # Release history
 
+## 0.3.0
+
+- Added separate requester and provider workspaces with self-registration and private tracking.
+- Added a dispatcher review queue, callback details, withdrawal, stock adjustments and pickup tracking.
+- Restricted community accounts to owned submissions, with role and concurrency tests.
+
 ## 0.2.0
 
 - Added the responsive operator console, team administration and request history.

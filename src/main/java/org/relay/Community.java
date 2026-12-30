@@ -1,0 +1,170 @@
+package org.relay;
+
+import static org.relay.Model.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.security.Principal;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
+
+@RestController
+@RequestMapping("/api")
+class Community {
+    record Submission<T>(@NotNull @Valid T body, @NotBlank @Size(max=100) String contact) {}
+    record Receipt(long id) {}
+    record Decision(@NotNull Boolean approve, @NotBlank @Size(max=200) String note) {}
+    record Card(long id, String kind, String owner, String contact, Object body, String decision,
+                String note, Instant createdAt, Long requestId, Long supplyId, String state,
+                Long version, Integer total, Integer reserved, Integer delivered, Boolean active) {}
+    record Pickup(long id, long supplyId, Item item, int quantity, State state) {}
+    record Cancel(@NotNull @PositiveOrZero Long version, @NotBlank @Size(max=200) String reason) {}
+
+    private static final String SELECT = """
+        SELECT c.*,r.state,coalesce(r.version,s.version) version,s.total,s.reserved,s.delivered,s.active
+          FROM submissions c LEFT JOIN requests r ON c.request_id=r.id LEFT JOIN supplies s ON c.supply_id=s.id
+        """;
+
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+    private final Operations ops;
+    private final Records records;
+
+    Community(JdbcTemplate db, ObjectMapper json, Operations ops, Records records) {
+        this.db = db;
+        this.json = json;
+        this.ops = ops;
+        this.records = records;
+    }
+
+    private RowMapper<Card> mapper() {
+        return (r,i) -> {
+            String kind = r.getString("kind");
+            String raw = r.getString("body");
+            Object body = kind.equals("REQUEST") ? json.readValue(raw,Intake.class) : json.readValue(raw,Offer.class);
+            return new Card(r.getLong("id"),kind,r.getString("owner"),r.getString("contact"),body,
+                r.getString("decision"),r.getString("note"),r.getTimestamp("created_at").toInstant(),
+                r.getObject("request_id",Long.class),r.getObject("supply_id",Long.class),r.getString("state"),
+                r.getObject("version",Long.class),r.getObject("total",Integer.class),
+                r.getObject("reserved",Integer.class),r.getObject("delivered",Integer.class),
+                r.getObject("active",Boolean.class));
+        };
+    }
+
+    @GetMapping("/mine")
+    List<Card> mine(Principal p,@RequestParam(defaultValue="9223372036854775807") long before) {
+        return db.query(SELECT+" WHERE c.owner=? AND c.id<? ORDER BY c.id DESC LIMIT 26",
+            mapper(),p.getName(),before);
+    }
+
+    @GetMapping("/mine/supplies/pickups")
+    List<Pickup> pickups(Principal p,@RequestParam(defaultValue="9223372036854775807") long before) {
+        return db.query("""
+            SELECT r.id,r.supply_id,r.item,r.quantity,r.state FROM requests r
+            JOIN submissions c ON r.supply_id=c.supply_id
+            WHERE c.owner=? AND r.state IN ('RESERVED','DISPATCHED') AND r.id<?
+            ORDER BY r.id DESC LIMIT 26
+            """, (r,i)->new Pickup(r.getLong(1),r.getLong(2),Item.valueOf(r.getString(3)),
+                r.getInt(4),State.valueOf(r.getString(5))),p.getName(),before);
+    }
+
+    @PostMapping("/mine/requests")
+    @Transactional
+    Receipt request(Principal p,@RequestHeader("Idempotency-Key") UUID key,
+                    @Valid @RequestBody Submission<Intake> input) {
+        return submit(p.getName(),key,"REQUEST",input);
+    }
+
+    @PostMapping("/mine/supplies")
+    @Transactional
+    Receipt offer(Principal p,@RequestHeader("Idempotency-Key") UUID key,
+                  @Valid @RequestBody Submission<Offer> input) {
+        return submit(p.getName(),key,"SUPPLY",input);
+    }
+
+    private Receipt submit(String owner, UUID key, String kind, Submission<?> input) {
+        db.queryForObject("SELECT login FROM operators WHERE login=? FOR UPDATE", String.class,owner);
+        String payload = json.writeValueAsString(input.body());
+        var prior = db.query("""
+            SELECT id,body=?::jsonb AND contact=? AND kind=? AS same FROM submissions
+            WHERE owner=? AND command_key=?
+            """, (r,i)->{
+                if (!r.getBoolean(2)) throw Failure.conflict();
+                return new Receipt(r.getLong(1));
+            },payload,input.contact().strip(),kind,owner,key);
+        if (!prior.isEmpty()) return prior.getFirst();
+        if (db.queryForObject("SELECT count(*) FROM submissions WHERE owner=? AND decision='PENDING'",
+                Long.class,owner)>=20) throw new Failure(429,"Wait for review of existing submissions.");
+        long id = db.queryForObject("""
+            INSERT INTO submissions(owner,command_key,kind,body,contact)
+            VALUES(?,?,?,?::jsonb,?) RETURNING id
+            """,Long.class,owner,key,kind,payload,input.contact().strip());
+        records.event(owner,"SUBMITTED",null,null,"Review #"+id);
+        return new Receipt(id);
+    }
+
+    @GetMapping("/review")
+    List<Card> pending(@RequestParam(defaultValue="0") long after) {
+        return db.query(SELECT+" WHERE c.decision='PENDING' AND c.id>? ORDER BY c.id LIMIT 26",mapper(),after);
+    }
+
+    @GetMapping("/review/contact")
+    List<Card> contact(@RequestParam(required=false) Long request,@RequestParam(required=false) Long supply) {
+        if ((request==null)==(supply==null)) throw new Failure(400,"Choose one record.");
+        return db.query(SELECT+(request!=null?" WHERE c.request_id=?":" WHERE c.supply_id=?"),
+            mapper(),request!=null?request:supply);
+    }
+
+    @PostMapping("/review/{id}")
+    @Transactional
+    void review(Principal p,@PathVariable long id,@Valid @RequestBody Decision input) {
+        Card card = db.query(SELECT+" WHERE c.id=? FOR UPDATE OF c",mapper(),id)
+            .stream().findFirst().orElseThrow(Failure::missing);
+        if (!card.decision().equals("PENDING")) throw Failure.conflict();
+        Long request = null, supply = null;
+        if (input.approve()) {
+            if (!db.queryForObject("SELECT enabled FROM operators WHERE login=? FOR SHARE",
+                    Boolean.class,card.owner())) throw new Failure(409,"This account is suspended.");
+            if (card.body() instanceof Intake intake) request = ops.intake(p.getName(),UUID.randomUUID(),intake).id();
+            else supply = ops.offer(p.getName(),UUID.randomUUID(),(Offer)card.body()).id();
+        }
+        String result = input.approve()?"APPROVED":"DECLINED";
+        db.update("""
+            UPDATE submissions SET decision=?,decided_by=?,decided_at=now(),note=?,request_id=?,supply_id=? WHERE id=?
+            """,result,p.getName(),input.note().strip(),request,supply,id);
+        records.event(p.getName(),result,request,supply,"Review #"+id);
+    }
+
+    @PostMapping("/mine/{id}/withdraw")
+    @Transactional
+    void withdraw(Principal p,@PathVariable long id) {
+        if (db.update("""
+            UPDATE submissions SET decision='WITHDRAWN',decided_by=owner,decided_at=now()
+            WHERE owner=? AND id=? AND decision='PENDING'
+            """,p.getName(),id)==0) throw Failure.conflict();
+        records.event(p.getName(),"WITHDRAWN",null,null,"Review #"+id);
+    }
+
+    @PostMapping("/mine/requests/{id}/cancel")
+    @Transactional
+    void cancel(Principal p,@PathVariable long id,@Valid @RequestBody Cancel input) {
+        checkOwner("request_id",p.getName(),id);
+        ops.transition(p.getName(),id,new Transition(input.version(),Action.CANCEL,input.reason()));
+    }
+
+    @PostMapping("/mine/supplies/{id}")
+    @Transactional
+    void adjust(Principal p,@PathVariable long id,@Valid @RequestBody Adjustment input) {
+        checkOwner("supply_id",p.getName(),id);
+        ops.adjust(p.getName(),id,input);
+    }
+
+    private void checkOwner(String column,String owner,long id) {
+        if (!db.queryForObject("SELECT EXISTS(SELECT FROM submissions WHERE owner=? AND "+column+"=?)",
+                Boolean.class,owner,id)) throw Failure.missing();
+    }
+}

@@ -49,7 +49,7 @@ class Accounts implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (db.queryForObject("SELECT count(*) FROM operators", Long.class) == 0) {
+        if (db.queryForObject("SELECT count(*) FROM operators WHERE role='ADMIN'", Long.class) == 0) {
             validate(bootstrap);
             if (db.update("""
                 INSERT INTO operators(login,password_hash,role) VALUES('admin',?,'ADMIN')
@@ -145,13 +145,26 @@ class Accounts implements ApplicationRunner {
     @PostMapping("/team")
     @Transactional
     User add(Principal p, @Valid @RequestBody NewUser input) {
+        return create(p.getName(),input);
+    }
+
+    @PostMapping("/register")
+    User register(@Valid @RequestBody NewUser input, HttpServletRequest request) {
+        if (input.role()!=Role.PROVIDER && input.role()!=Role.REQUESTER)
+            throw new Failure(403,"Only community roles can register.");
+        limit("register:"+request.getRemoteAddr(),12);
+        if (input.login().equals("admin")) throw new Failure(409,"Username unavailable.");
+        return create(input.login(),input);
+    }
+
+    private User create(String actor, NewUser input) {
         validate(input.password());
         if (input.login().equals("system") || db.update("""
             INSERT INTO operators(login,password_hash,role) VALUES(?,?,?) ON CONFLICT DO NOTHING
             """, input.login(),encoder.encode(input.password()),input.role().name())==0) {
             throw new Failure(409,"Username unavailable.");
         }
-        records.event(p.getName(),"USER_ADDED",null,null,input.login()+" · "+input.role());
+        records.event(actor,"USER_ADDED",null,null,input.login()+" · "+input.role());
         return user(input.login());
     }
 

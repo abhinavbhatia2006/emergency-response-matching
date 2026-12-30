@@ -1,1 +1,31 @@
-# emergency-response-matching
+# Sahara
+
+Sahara helps a relief team match requests with verified local supplies. Requesters and providers have private workspaces. Dispatchers review submissions, reserve stock and confirm handoffs.
+
+This service coordinates logistics. It does not contact emergency services or guarantee a response.
+
+## Run locally
+
+Install Docker with Compose v2 and Python 3.10 or later. Run the following command from this directory.
+
+```sh
+python scripts/setup.py
+```
+
+Open [Sahara](http://127.0.0.1:8080). Sign in as `admin` using the generated `ADMIN_PASSWORD` in the private `.env` file. Change it in the sidebar. The initial password only initializes a new database. Keep the database password and data volume together.
+
+## Walk through a match
+
+1. Use **Offer supplies** to create a provider account. Sign in, submit a listing and sign out.
+2. Use **Request help** to create a requester account. Submit a smaller quantity of the same item near the supply.
+3. Sign in as an administrator or dispatcher. Verify both submissions in **Review queue**. Only approve real, confirmed stock and requests.
+4. Open **Requests** to inspect the reservation. Verify transport, access and recipients independently. Confirm dispatch when the goods leave and delivery when received.
+5. Check **Activity** for the trail of actions. The requester can track progress and the provider can see active pickups.
+
+Use `docker compose stop` and `docker compose start --wait` to stop and resume. Running the setup command again builds upgrades and applies database migrations.
+
+## Stack
+
+Java 25 and Spring Boot serve a React and TypeScript console. PostgreSQL 17 with PostGIS stores the queue, sessions, inventory and audit history. Multiple application instances can share the same database.
+
+Released under the [MIT license](LICENSE).

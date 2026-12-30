@@ -7,7 +7,7 @@ import java.time.Instant;
 final class Model {
     private Model() {}
 
-    enum Role { ADMIN, DISPATCHER, OBSERVER }
+    enum Role { ADMIN, DISPATCHER, OBSERVER, REQUESTER, PROVIDER }
     enum Priority { URGENT, HIGH, NORMAL }
     enum State { WAITING, RESERVED, DISPATCHED, DELIVERED, CANCELLED }
     enum Action { DISPATCH, DELIVER, CANCEL, RELEASE }

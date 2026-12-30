@@ -35,7 +35,7 @@ class OperationsTest {
     @BeforeEach
     void reset() {
         assertEquals("relay_test",db.queryForObject("SELECT current_database()",String.class));
-        db.execute("TRUNCATE events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+        db.execute("TRUNCATE submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
     }
 
     Job request(int quantity, Priority priority) {
@@ -160,6 +160,68 @@ class OperationsTest {
     }
 
     final HttpClient client = HttpClient.newHttpClient();
+    @Autowired Community community;
+
+    @Test
+    void approvalIsAtomicAndProvidersCannotControlOtherStock() throws Exception {
+        db.update("DELETE FROM operators WHERE login IN ('owner','otheruser')");
+        db.update("INSERT INTO operators VALUES ('owner','unused','PROVIDER'),('otheruser','unused','PROVIDER')");
+        UUID key = UUID.randomUUID();
+        var input = new Community.Submission<>(new Offer(Item.MEAL,"Station",BASE,50),"contact");
+        var receipt = community.offer(()->"owner",key,input);
+        assertEquals(receipt,community.offer(()->"owner",key,input));
+        assertEquals(0,records.summary().availableSites());
+        assertTrue(community.mine(()->"otheruser",Long.MAX_VALUE).isEmpty());
+        var approval = new Community.Decision(true,"Confirmed");
+        try (var pool=Executors.newFixedThreadPool(4)) {
+            var tasks=IntStream.range(0,4).mapToObj(i->pool.submit(()->{
+                try { community.review(()->ADMIN,receipt.id(),approval); return 1; }
+                catch(Failure ex){ assertEquals(409,ex.status);return 0; }
+            })).toList();
+            int accepted=0;
+            for (var task:tasks) accepted+=task.get();
+            assertEquals(1,accepted);
+        }
+        assertEquals(1,records.summary().availableSites());
+        var card = community.mine(()->"owner",Long.MAX_VALUE).getFirst();
+        var update = new Adjustment(0L,true,10);
+        assertThrows(Failure.class,()->community.adjust(()->"otheruser",card.supplyId(),update));
+        community.adjust(()->"owner",card.supplyId(),update);
+        request(1,Priority.NORMAL);
+        matcher.one();
+        assertEquals(1,community.pickups(()->"owner",Long.MAX_VALUE).size());
+        assertEquals(0,community.pickups(()->"otheruser",Long.MAX_VALUE).size());
+    }
+
+    @Test
+    void communityCannotEscalateOrReadOperations() throws Exception {
+        db.update("DELETE FROM operators WHERE login='guestaccount'");
+        String signup = """
+            {"login":"guestaccount","password":"test-password-3928","role":"REQUESTER"}
+            """;
+        assertEquals(403,call("register",signup.replace("REQUESTER","ADMIN"),true).statusCode());
+        assertEquals(200,call("register",signup,true).statusCode());
+        var auth=call("session",signup,true);
+        cookie=auth.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+        for (var path:List.of("requests","supplies","team","summary","events","review","mine/supplies/pickups"))
+            assertEquals(403,call(path,null,false).statusCode(),path);
+        assertEquals(403,call("mine/supplies","{}",true).statusCode());
+        assertEquals(200,call("mine",null,false).statusCode());
+        String request = """
+            {"contact":"meeting point","body":{"item":"MEAL","label":"Lunch","location":
+              {"site":"Port","lat":1,"lon":1},"quantity":2,"radiusKm":5,"priority":"HIGH"}}
+            """;
+        assertEquals(400,call("mine/requests",request.replace("\"lat\":1","\"lat\":100"),true).statusCode());
+        assertEquals(200,call("mine/requests",request,true).statusCode());
+        var card=community.pending(0).getFirst();
+        assertEquals(0,records.summary().waiting());
+        community.review(()->ADMIN,card.id(),new Community.Decision(true,"Confirmed"));
+        var approved=community.mine(()->"guestaccount",Long.MAX_VALUE).getFirst();
+        assertEquals(1,records.summary().waiting());
+        assertThrows(Failure.class,()->community.withdraw(()->"guestaccount",card.id()));
+        community.cancel(()->"guestaccount",approved.requestId(),new Community.Cancel(0L,"Resolved"));
+        assertEquals(0,records.summary().waiting());
+    }
     String cookie = "";
 
     HttpResponse<String> call(String path, String json, boolean header) throws Exception {
