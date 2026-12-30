@@ -1,0 +1,17 @@
+{$SITE} {
+    encode zstd gzip
+    header -Server
+    request_body {
+        max_size 16384
+    }
+    @public path / /index.html /assets/* /api/*
+    handle @public {
+        reverse_proxy app:8080 {
+            header_up -Forwarded
+            header_up -X-Real-IP
+        }
+    }
+    handle {
+        respond 404
+    }
+}

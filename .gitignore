@@ -13,3 +13,4 @@
 .DS_Store
 *.tsbuildinfo
 /tools/
+/deploy/oracle/private/

@@ -6,4 +6,4 @@ resources:
 images:
   - name: sahara
     newName: registry.example.invalid/sahara
-    newTag: 1.0.1
+    newTag: 1.1.0

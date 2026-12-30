@@ -2,7 +2,7 @@
 
 [![Verify](https://github.com/abhinavbhatia2006/emergency-response-matching/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/abhinavbhatia2006/emergency-response-matching/actions/workflows/verify.yml)
 
-[API and matching rules](docs/api.md) · [Deployment and recovery](docs/operations.md) · [Release history](CHANGELOG.md)
+[API and matching rules](docs/api.md) · [Deployment and recovery](docs/operations.md) · [Oracle Cloud](docs/oracle.md) · [Release history](CHANGELOG.md)
 
 Sahara helps a relief team match requests with verified local supplies. Requesters and providers have private workspaces. Dispatchers review submissions, reserve stock and confirm handoffs.
 

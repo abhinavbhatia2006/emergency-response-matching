@@ -1,0 +1,97 @@
+name: sahara-cloud
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    <<: *common
+    build: ./database
+    environment:
+      POSTGRES_DB: sahara
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?}
+      APP_PASSWORD: ${APP_PASSWORD:?}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - data:/var/lib/postgresql/data
+    networks: [backend]
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "sahara"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  migrate:
+    profiles: [maintenance]
+    image: sahara-cloud-service:local
+    command: ["--migrate"]
+    networks: [backend]
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/sahara
+      DATABASE_USER: sahara_owner
+      DATABASE_PASSWORD: ${OWNER_PASSWORD:?}
+
+  app:
+    <<: *common
+    build: ../..
+    image: sahara-cloud-service:local
+    pull_policy: never
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend, frontend]
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/sahara
+      DATABASE_USER: sahara_app
+      DATABASE_PASSWORD: ${APP_PASSWORD:?}
+      ADMIN_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
+      SPRING_FLYWAY_ENABLED: "false"
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      SECURE_COOKIES: "true"
+      MAP_TILES: OSM
+    mem_limit: 3g
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 35s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 4s
+      timeout: 3s
+      retries: 35
+      start_period: 30s
+
+  edge:
+    <<: *common
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [frontend]
+    ports:
+      - "${BIND_IP:-0.0.0.0}:80:80"
+      - "${BIND_IP:-0.0.0.0}:443:443"
+    environment:
+      SITE: ${SITE:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+      - config:/config
+
+networks:
+  frontend:
+  backend:
+    internal: true
+volumes:
+  data:
+  tls:
+  config:
