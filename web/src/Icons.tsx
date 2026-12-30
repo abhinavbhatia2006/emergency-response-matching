@@ -3,6 +3,7 @@ const paths = {
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   requests: 'M8 5H5v16h14V5h-3 M9 3h6v4H9z M9 12h6m-6 4h4',
   supplies: 'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5m-9 5v10M7 5l9 5',
+  reports: 'M3 3v18h18M8 17v-5m5 5V6m5 11V9',
   history: 'M3 11a9 9 0 1 1 2 7M3 4v7h6M12 7v5l4 2',
   team: 'M3 21v-2a6 6 0 0 1 12 0v2M9 3a4 4 0 1 0 .01 8A4 4 0 0 0 9 3M16 4q6 3 0 7m1 3q5 1 5 6',
   plus: 'M12 4v16M4 12h16',
