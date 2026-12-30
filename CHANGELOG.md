@@ -1,5 +1,10 @@
 # Release history
 
+## 1.0.1
+
+- Pinned supported GitHub Actions releases and added a disposable Kubernetes deployment test.
+- Verified the autoscaler replica floor and replacement of a running pod.
+
 ## 1.0.0
 
 - Standardized Sahara naming across the Java service, HTTP clients, database, containers and deployment artifacts. Upgrading a pre-1.0 Compose installation requires migrating the original database. Sign in again after upgrading.

@@ -22,13 +22,13 @@ jobs:
           --health-cmd "pg_isready -U sahara -d sahara_test"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
@@ -41,7 +41,7 @@ jobs:
         run: |
           cd target
           sha256sum sahara-*.jar sahara.yaml > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sahara-service-${{ github.sha }}
           path: |
@@ -53,8 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - run: python3 scripts/setup.py
@@ -78,7 +78,7 @@ jobs:
           docker tag "$(docker compose images -q app | head -n 1)" "sahara:${GITHUB_REF_NAME#v}"
           docker save "sahara:${GITHUB_REF_NAME#v}" | gzip > sahara.tar.gz
           sha256sum sahara.tar.gz > sahara.tar.gz.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: sahara-container-${{ github.ref_name }}
@@ -88,3 +88,10 @@ jobs:
         run: docker compose logs --tail 80 app
       - if: always()
         run: docker compose down --volumes --remove-orphans
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify deployment, scaling and pod replacement
+        run: bash scripts/cluster-test.sh
