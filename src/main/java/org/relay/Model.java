@@ -1,0 +1,48 @@
+package org.relay;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.time.Instant;
+
+final class Model {
+    private Model() {}
+
+    enum Role { ADMIN, DISPATCHER, OBSERVER }
+    enum Priority { URGENT, HIGH, NORMAL }
+    enum State { WAITING, RESERVED, DISPATCHED, DELIVERED, CANCELLED }
+    enum Action { DISPATCH, DELIVER, CANCEL, RELEASE }
+    enum Item {
+        WATER_LITRE, MEAL, HYGIENE_KIT, FIRST_AID_KIT, BLANKET, BED_NIGHT, PASSENGER_SEAT, POWER_BANK
+    }
+
+    record Location(@NotBlank @Size(max=100) String site,
+                    @NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,
+                    @NotNull @DecimalMin("-180") @DecimalMax("180") Double lon) {}
+
+    record Intake(@NotNull Item item, @NotBlank @Size(max=80) String label,
+                  @NotNull @Valid Location location,
+                  @Min(1) @Max(10000) int quantity,
+                  @Min(1) @Max(250) int radiusKm, @NotNull Priority priority) {}
+
+    record Offer(@NotNull Item item, @NotBlank @Size(max=80) String label,
+                 @NotNull @Valid Location location, @Min(1) @Max(1000000) int total) {}
+
+    record Transition(@NotNull @PositiveOrZero Long version, @NotNull Action action,
+                      @Size(max=240) String reason) {}
+
+    record Adjustment(@NotNull @PositiveOrZero Long version, @NotNull Boolean active,
+                      @Min(1) @Max(1000000) int total) {}
+
+    record Job(long id, Item item, String label, Location location, int quantity, int radiusKm,
+               Priority priority, State state, Long supplyId, Double distanceM, long version,
+               Instant createdAt, Instant updatedAt) {}
+
+    record Supply(long id, Item item, String label, Location location, int total, int reserved,
+                  int delivered, boolean active, long version, Instant createdAt) {}
+
+    record Event(long id, Instant occurredAt, String actor, String action,
+                 Long requestId, Long supplyId, String detail) {}
+
+    record Summary(long waiting, long urgent, long reserved, long dispatched,
+                   long deliveredToday, long availableSites, long overdue) {}
+}

@@ -1,0 +1,204 @@
+package org.relay;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.relay.Model.*;
+import java.net.URI;
+import java.net.http.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
+    "relay.matching.enabled=false", "relay.secure-cookies=false",
+    "relay.admin-password=test-password-3928",
+    "spring.datasource.url=${TEST_DATABASE_URL:jdbc:postgresql://127.0.0.1:54987/relay_test}",
+    "spring.datasource.username=${TEST_DATABASE_USER:relay}",
+    "spring.datasource.password=${TEST_DATABASE_PASSWORD:local-validation-only}"
+})
+class OperationsTest {
+    @Autowired Operations ops;
+    @Autowired Matcher matcher;
+    @Autowired Records records;
+    @Autowired JdbcTemplate db;
+    @Autowired TransactionTemplate tx;
+    @Autowired org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encoder;
+    @Value("${local.server.port}") int port;
+
+    static final String ADMIN = "admin";
+    static final Location BASE = new Location("Central", 28.6, 77.2);
+
+    @BeforeEach
+    void reset() {
+        assertEquals("relay_test",db.queryForObject("SELECT current_database()",String.class));
+        db.execute("TRUNCATE events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+    }
+
+    Job request(int quantity, Priority priority) {
+        return ops.intake(ADMIN, UUID.randomUUID(), new Intake(Item.MEAL,"North",BASE,quantity,20,priority));
+    }
+
+    Supply stock(double lon, int total) {
+        return ops.offer(ADMIN, UUID.randomUUID(), new Offer(Item.MEAL,"Depot",
+            new Location("Warehouse",28.6,lon),total));
+    }
+
+    Job change(Job job, Action action) {
+        return ops.transition(ADMIN,job.id(),new Transition(job.version(), action, "Confirmed"));
+    }
+
+    @Test
+    void nearestAdequateStockOnlyAndReviewBeforeDelivery() {
+        stock(77.2,1);
+        stock(78,50);
+        ops.offer(ADMIN,UUID.randomUUID(),new Offer(Item.BLANKET,"Blankets",BASE,10));
+        var far = stock(77.29,8);
+        var near = stock(77.21,8);
+        var job = request(4,Priority.NORMAL);
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+        var matched = records.job(job.id(),false);
+        assertEquals(near.id(), matched.supplyId());
+        assertTrue(matched.distanceM()>950 && matched.distanceM()<1000);
+        assertThrows(Failure.class, () -> change(job,Action.CANCEL));
+        assertThrows(Failure.class, () -> change(matched,Action.DELIVER));
+        change(matched,Action.RELEASE);
+        assertEquals(0,records.supply(near.id()).reserved());
+        matcher.one();
+        var alternate = records.job(job.id(),false);
+        assertEquals(far.id(),alternate.supplyId());
+        var dispatched = change(alternate,Action.DISPATCH);
+        assertThrows(Failure.class, () -> change(dispatched,Action.CANCEL));
+        assertEquals(State.DELIVERED, change(dispatched,Action.DELIVER).state());
+        assertEquals(4,records.supply(far.id()).delivered());
+        assertEquals(0,records.supply(far.id()).reserved());
+        assertEquals(6,records.events(Long.MAX_VALUE,job.id(),null,10).size());
+        assertEquals(1,records.summary().deliveredToday());
+    }
+
+    @Test
+    void waitingWakesOnStockAndCancellationReturnsCapacity() {
+        var first = request(3,Priority.NORMAL);
+        var urgent = request(3,Priority.URGENT);
+        matcher.one();
+        matcher.one();
+        assertEquals(Matcher.Outcome.EMPTY,matcher.one());
+        var site = stock(77.2,3);
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+        assertEquals(State.RESERVED, records.job(urgent.id(),false).state());
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        assertThrows(Failure.class,()->ops.adjust(ADMIN,site.id(),new Adjustment(1L,true,2)));
+        change(records.job(urgent.id(),false),Action.CANCEL);
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+        assertEquals(site.id(),records.job(first.id(),false).supplyId());
+    }
+
+    @Test
+    void pausedOrDistantSitesStayIneligible() {
+        var supply = stock(77.2,10);
+        stock(79,10);
+        ops.adjust(ADMIN,supply.id(),new Adjustment(0L,false,10));
+        var job = request(1,Priority.HIGH);
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        change(job,Action.CANCEL);
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM match_queue",Integer.class));
+    }
+
+    @Test
+    void internationalDateLineUsesShortArc() {
+        var east = new Location("Island",0.0,179.99);
+        var west = new Location("Port",0.0,-179.99);
+        ops.offer(ADMIN,UUID.randomUUID(),new Offer(Item.MEAL,"Ferry",east,10));
+        var job = ops.intake(ADMIN,UUID.randomUUID(),new Intake(Item.MEAL,"Island",west,1,3,Priority.NORMAL));
+        matcher.one();
+        assertEquals(2224,records.job(job.id(),false).distanceM(),5);
+    }
+
+    @Test
+    void rollbackLeavesNoPartialReservation() {
+        var site = stock(77.2,10);
+        var job = request(2,Priority.URGENT);
+        tx.executeWithoutResult(status -> {
+            matcher.one();
+            status.setRollbackOnly();
+        });
+        assertEquals(State.WAITING,records.job(job.id(),false).state());
+        assertEquals(0,records.supply(site.id()).reserved());
+        assertEquals(1,records.events(Long.MAX_VALUE,job.id(),null,10).size());
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+    }
+
+    @Test
+    void simultaneousRetriesCreateOneRequest() throws Exception {
+        var input = new Intake(Item.MEAL,"Camp",BASE,5,10,Priority.NORMAL);
+        var key = UUID.randomUUID();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            var futures = IntStream.range(0,20).mapToObj(i -> pool.submit(
+                () -> ops.intake(ADMIN,key,input).id())).toList();
+            for (var f : futures) assertEquals(futures.getFirst().get(),f.get());
+        }
+        assertEquals(1,records.summary().waiting());
+        assertThrows(Failure.class,()->ops.offer(ADMIN,key,new Offer(Item.MEAL,"Camp",BASE,1)));
+    }
+
+    @Test
+    void workersNeverOverbook() throws Exception {
+        var site = stock(77.2,7);
+        for (int i=0;i<40;i++) request(1,Priority.NORMAL);
+        try (var pool = Executors.newFixedThreadPool(12)) {
+            var tasks = IntStream.range(0,48).mapToObj(i -> pool.submit(() -> matcher.one())).toList();
+            for (var f : tasks) f.get();
+        }
+        db.update("UPDATE match_queue SET due_at=now()");
+        while (matcher.one()!=Matcher.Outcome.EMPTY) { /* drain deferred contention */ }
+        assertEquals(7,records.supply(site.id()).reserved());
+        assertEquals(7,records.summary().reserved());
+        assertEquals(33,records.summary().waiting());
+    }
+
+    final HttpClient client = HttpClient.newHttpClient();
+    String cookie = "";
+
+    HttpResponse<String> call(String path, String json, boolean header) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path));
+        if (header) builder.header("X-Relay","1");
+        if (!cookie.isEmpty()) builder.header("Cookie",cookie);
+        if (json!=null) builder.header("Content-Type","application/json")
+            .header("Idempotency-Key",UUID.randomUUID().toString()).POST(HttpRequest.BodyPublishers.ofString(json));
+        return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void httpPermissionsValidationAndRevocation() throws Exception {
+        assertEquals(401,call("summary",null,false).statusCode());
+        db.update("UPDATE operators SET password_hash=? WHERE login='admin'",encoder.encode("test-password-3928"));
+        String credentials = """
+            {"login":"admin","password":"test-password-3928"}
+            """;
+        assertEquals(403,call("session",credentials,false).statusCode());
+        var session = call("session",credentials,true);
+        assertEquals(200,session.statusCode(),session.body());
+        cookie = session.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+        String adminCookie = cookie;
+        assertEquals(200,call("summary",null,false).statusCode());
+        assertEquals(400,call("requests?limit=999",null,false).statusCode());
+        assertEquals(400,call("requests","{}",true).statusCode());
+        db.update("DELETE FROM operators WHERE login='watcher'");
+        assertEquals(200,call("team","""
+            {"login":"watcher","password":"test-password-3928","role":"OBSERVER"}
+            """,true).statusCode());
+        var observer = call("session",credentials.replace("admin","watcher"),true);
+        cookie = observer.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+        String viewerCookie = cookie;
+        assertEquals(200,call("requests",null,false).statusCode());
+        assertEquals(403,call("requests","{}",true).statusCode());
+        assertEquals(403,call("team",null,false).statusCode());
+        cookie = adminCookie;
+        assertEquals(200,call("team/watcher","{\"enabled\":false}",true).statusCode());
+        cookie = viewerCookie;
+        assertEquals(401,call("summary",null,false).statusCode());
+    }
+}
