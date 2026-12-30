@@ -1,5 +1,10 @@
 # Release history
 
+## 0.2.0
+
+- Added the responsive operator console, team administration and request history.
+- Added a non-root container, local Compose installation and browser client tests.
+
 ## 0.1.0
 
 - Added authenticated, role-scoped request and inventory APIs.

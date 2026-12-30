@@ -28,4 +28,26 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: npm ci && npm test && npm run build
       - run: ./mvnw -B -ntp verify
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 scripts/setup.py
+      - working-directory: e2e
+        run: npm ci && node --env-file=../.env --test workflow.test.mjs
+      - if: failure()
+        run: docker compose logs --tail 80 app
+      - if: always()
+        run: docker compose down --volumes

@@ -1,5 +1,7 @@
 /target/
 /web/node_modules/
+/e2e/node_modules/
+/e2e/screenshots/
 /web/dist/
 .env
 .env.*
