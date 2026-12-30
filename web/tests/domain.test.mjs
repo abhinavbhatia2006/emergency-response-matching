@@ -11,7 +11,7 @@ test('record references round trip across queues', () => {
   assert.equal(parseCode('0', 'supplies'), null)
 })
 test('delivery and cancellation protect dispatched goods', () => {
-  assert.deepEqual(actions('DISPATCHED'), ['DELIVER'])
+  assert.deepEqual(actions('DISPATCHED'), ['DELIVER', 'RETURN'])
   assert.deepEqual(actions('DELIVERED'), [])
   assert.equal(available({ total: 100, reserved: 10, delivered: 55 }), 35)
 })

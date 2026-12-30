@@ -57,6 +57,8 @@ export type Stats = {
   deliveredToday: number
   availableSites: number
   overdue: number
+  stale: number
+  pending: number
 }
 export type Selection = { kind: 'requests' | 'supplies'; id: number }
 export function available(s: Supply) {
@@ -85,7 +87,7 @@ export function actions(state: RequestRow['state']) {
     case 'RESERVED':
       return ['DISPATCH', 'RELEASE', 'CANCEL']
     case 'DISPATCHED':
-      return ['DELIVER']
+      return ['DELIVER', 'RETURN']
     default:
       return []
   }

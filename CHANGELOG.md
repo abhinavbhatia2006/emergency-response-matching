@@ -1,5 +1,11 @@
 # Release history
 
+## 0.4.0
+
+- Added interactive coordinate picking, coverage and request radius maps.
+- Added a review backlog count and a stale reservation indicator.
+- Added a confirmed return path for failed deliveries and protected previously reviewed stock.
+
 ## 0.3.0
 
 - Added separate requester and provider workspaces with self-registration and private tracking.

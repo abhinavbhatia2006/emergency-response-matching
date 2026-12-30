@@ -97,6 +97,23 @@ class OperationsTest {
     }
 
     @Test
+    void confirmedReturnReopensRequestWithoutDoubleCounting() {
+        var supply=stock(77.2,10);
+        var job=request(5,Priority.HIGH);
+        matcher.one();
+        var reserved=records.job(job.id(),false);
+        assertThrows(Failure.class,()->change(reserved,Action.RETURN));
+        var transit=change(reserved,Action.DISPATCH);
+        assertThrows(Failure.class,()->ops.transition(ADMIN,job.id(),new Transition(transit.version(),Action.RETURN,"")));
+        var reopened=change(transit,Action.RETURN);
+        assertEquals(State.WAITING,reopened.state());
+        assertThrows(Failure.class,()->change(transit,Action.RETURN));
+        assertEquals(0,records.supply(supply.id()).reserved());
+        assertEquals(0,records.supply(supply.id()).delivered());
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+    }
+
+    @Test
     void pausedOrDistantSitesStayIneligible() {
         var supply = stock(77.2,10);
         stock(79,10);
@@ -161,6 +178,19 @@ class OperationsTest {
 
     final HttpClient client = HttpClient.newHttpClient();
     @Autowired Community community;
+    @Autowired Coverage coverage;
+
+    @Test
+    void coverageRespectsBoundsFiltersAndCapacity() {
+        stock(77.2,2);
+        stock(79,4);
+        request(2,Priority.NORMAL);
+        assertEquals(2,coverage.coverage(77,78,28,29,Item.MEAL).size());
+        assertTrue(coverage.coverage(77,78,28,29,Item.BLANKET).isEmpty());
+        matcher.one();
+        assertEquals(1,coverage.coverage(77,78,28,29,null).size());
+        assertThrows(Failure.class,()->coverage.coverage(78,77,28,29,null));
+    }
 
     @Test
     void approvalIsAtomicAndProvidersCannotControlOtherStock() throws Exception {
@@ -185,6 +215,7 @@ class OperationsTest {
         assertEquals(1,records.summary().availableSites());
         var card = community.mine(()->"owner",Long.MAX_VALUE).getFirst();
         var update = new Adjustment(0L,true,10);
+        assertThrows(Failure.class,()->community.adjust(()->"owner",card.supplyId(),new Adjustment(0L,true,51)));
         assertThrows(Failure.class,()->community.adjust(()->"otheruser",card.supplyId(),update));
         community.adjust(()->"owner",card.supplyId(),update);
         request(1,Priority.NORMAL);
@@ -203,7 +234,7 @@ class OperationsTest {
         assertEquals(200,call("register",signup,true).statusCode());
         var auth=call("session",signup,true);
         cookie=auth.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
-        for (var path:List.of("requests","supplies","team","summary","events","review","mine/supplies/pickups"))
+        for (var path:List.of("requests","supplies","team","summary","events","coverage","review","mine/supplies/pickups"))
             assertEquals(403,call(path,null,false).statusCode(),path);
         assertEquals(403,call("mine/supplies","{}",true).statusCode());
         assertEquals(200,call("mine",null,false).statusCode());

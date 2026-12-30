@@ -94,9 +94,11 @@ class Records {
                    (SELECT count(*) FROM requests WHERE state='DELIVERED'
                      AND updated_at>=date_trunc('day',now(),'UTC')),
                    (SELECT count(*) FROM supplies WHERE active AND total>reserved+delivered),
-                   count(*) FILTER (WHERE state='WAITING' AND created_at<now()-interval '15 minutes')
+                   count(*) FILTER (WHERE state='WAITING' AND created_at<now()-interval '15 minutes'),
+                   count(*) FILTER (WHERE state='RESERVED' AND updated_at<now()-interval '30 minutes'),
+                   (SELECT count(*) FROM submissions WHERE decision='PENDING')
             FROM requests WHERE state IN ('WAITING','RESERVED','DISPATCHED')
             """, (r,i) -> new Summary(r.getLong(1),r.getLong(2),r.getLong(3),r.getLong(4),
-                r.getLong(5),r.getLong(6),r.getLong(7)));
+                r.getLong(5),r.getLong(6),r.getLong(7),r.getLong(8),r.getLong(9)));
     }
 }

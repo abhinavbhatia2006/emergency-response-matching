@@ -10,7 +10,7 @@ final class Model {
     enum Role { ADMIN, DISPATCHER, OBSERVER, REQUESTER, PROVIDER }
     enum Priority { URGENT, HIGH, NORMAL }
     enum State { WAITING, RESERVED, DISPATCHED, DELIVERED, CANCELLED }
-    enum Action { DISPATCH, DELIVER, CANCEL, RELEASE }
+    enum Action { DISPATCH, DELIVER, CANCEL, RELEASE, RETURN }
     enum Item {
         WATER_LITRE, MEAL, HYGIENE_KIT, FIRST_AID_KIT, BLANKET, BED_NIGHT, PASSENGER_SEAT, POWER_BANK
     }
@@ -44,5 +44,5 @@ final class Model {
                  Long requestId, Long supplyId, String detail) {}
 
     record Summary(long waiting, long urgent, long reserved, long dispatched,
-                   long deliveredToday, long availableSites, long overdue) {}
+                   long deliveredToday, long availableSites, long overdue, long stale, long pending) {}
 }

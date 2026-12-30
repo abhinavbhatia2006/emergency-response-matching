@@ -111,9 +111,11 @@ class Operations {
                 returnUnits(job, true);
                 yield State.DELIVERED;
             }
-            case CANCEL, RELEASE -> {
-                boolean release = input.action() == Action.RELEASE;
-                require(job.state() == State.RESERVED || (!release && job.state() == State.WAITING));
+            case CANCEL, RELEASE, RETURN -> {
+                boolean returned = input.action() == Action.RETURN;
+                boolean release = input.action() != Action.CANCEL;
+                require(returned ? job.state() == State.DISPATCHED :
+                    job.state() == State.RESERVED || (!release && job.state() == State.WAITING));
                 if (reason.isBlank()) throw new Failure(400, "A reason is required.");
                 if (job.supplyId() != null) returnUnits(job, false);
                 if (release) {
@@ -129,7 +131,9 @@ class Operations {
         db.update("""
             UPDATE requests SET state=?,supply_id=?,distance_m=?,updated_at=now(),version=version+1 WHERE id=?
             """, next.name(), keep ? job.supplyId() : null, keep ? job.distanceM() : null, id);
-        records.event(actor, next == State.WAITING ? "RELEASED" : next.name(), id, job.supplyId(), reason);
+        String action = input.action()==Action.RETURN ? "RETURNED" :
+            next == State.WAITING ? "RELEASED" : next.name();
+        records.event(actor, action, id, job.supplyId(), reason);
         return records.job(id, false);
     }
 

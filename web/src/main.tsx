@@ -21,12 +21,14 @@ import { Login, Modal, Options, Intake, AccountForm, useSubmit } from './Forms'
 import { Details, Timeline, Badge } from './Details'
 import './style.css'
 import { Portal, Board } from './Community'
+import { Coverage } from './Map'
 
 const pages = {
   grid: 'Overview',
   review: 'Review queue',
   requests: 'Requests',
   supplies: 'Supplies',
+  pin: 'Coverage map',
   history: 'Activity',
   team: 'Team',
 }
@@ -288,6 +290,14 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
                 <button className="link" onClick={() => navigate('requests', { state: 'WAITING' })}>
                   {stats.overdue} waiting over 15 min
                 </button>
+                <button className="link" onClick={() => navigate('requests', { state: 'RESERVED' })}>
+                  {stats.stale} reserved over 30 min
+                </button>
+                {write && (
+                  <button className="link" onClick={() => navigate('review')}>
+                    {stats.pending} awaiting review
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -308,6 +318,7 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
             </div>
           )}
           {page === 'review' && <Board mode="review" cycle={cycle} />}
+          {page === 'pin' && <Coverage open={setModal} cycle={cycle} />}
           {page !== 'review' && !data && !error && <p role="status">Loading records…</p>}
           {data && (
             <div className={home ? 'overview' : ''}>

@@ -28,4 +28,10 @@ Use `docker compose stop` and `docker compose start --wait` to stop and resume. 
 
 Java 25 and Spring Boot serve a React and TypeScript console. PostgreSQL 17 with PostGIS stores the queue, sessions, inventory and audit history. Multiple application instances can share the same database.
 
+## Mapping
+
+Use **Pick on map** in a submission or enter latitude and longitude directly. The staff coverage map shows active requests in orange and available listings in green. Pan or zoom to narrow the area, filter by item and select a pin or its record in the side list. Zoom in when a result limit is displayed. A circle on a request represents the match radius. Distances are straight-line estimates. Check road access and travel time separately.
+
+The application defaults to a coordinate grid. Local Compose enables an optional street layer. Turning it on shares the viewed area and browser connection information with OpenStreetMap. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Follow the [tile service policy](https://operations.osmfoundation.org/policies/tiles/). For a production installation, set `MAP_TILES=LOCAL` and route same-origin `/tiles/{z}/{x}/{y}.png` requests to an approved OSM-derived tile service, or use `GRID` to keep all mapping local.
+
 Released under the [MIT license](LICENSE).

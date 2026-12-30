@@ -159,7 +159,11 @@ class Community {
     @PostMapping("/mine/supplies/{id}")
     @Transactional
     void adjust(Principal p,@PathVariable long id,@Valid @RequestBody Adjustment input) {
-        checkOwner("supply_id",p.getName(),id);
+        Integer approved = db.query("""
+            SELECT (c.body->>'total')::int FROM submissions c JOIN operators o ON o.login=c.owner
+            WHERE c.owner=? AND c.supply_id=? AND o.enabled FOR SHARE OF o
+            """,(r,i)->r.getInt(1),p.getName(),id).stream().findFirst().orElseThrow(Failure::missing);
+        if (input.total()>approved) throw new Failure(409,"Submit additional stock as a new offer for review.");
         ops.adjust(p.getName(),id,input);
     }
 

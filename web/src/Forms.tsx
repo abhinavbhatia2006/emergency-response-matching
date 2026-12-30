@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type FormEvent } from 'rea
 import { api, message } from './api'
 import { items, priorities, type User, type Entry, type Supply } from './domain'
 import { Brand, Icon } from './Icons'
+import { Picker } from './Map'
 
 export function useSubmit() {
   const [busy, setBusy] = useState(false)
@@ -262,6 +263,7 @@ export function Intake({
   const { submit, busy, alert } = useSubmit()
   const last = useRef({ payload: '', key: '' })
   const [gps, setGps] = useState('')
+  const [showMap, setShowMap] = useState(false)
   const [coords, setCoords] = useState({ lat: '', lon: '' })
   function locate() {
     if (!navigator.geolocation) return setGps('Enter coordinates manually.')
@@ -367,6 +369,10 @@ export function Intake({
           Use my location
         </button>
         <small role="status">{gps}</small>
+        <button type="button" className="link" onClick={() => setShowMap(!showMap)}>
+          {showMap ? 'Hide map' : 'Pick on map'}
+        </button>
+        {showMap && <Picker coords={coords} set={setCoords} />}
       </div>
       {community && (
         <label>
@@ -409,6 +415,7 @@ export function StockForm({
     >
       <label>
         Lifetime units, including delivered
+        {community&&<small>Submit additional units above the approved total as a new offer.</small>}
         <input
           name="total"
           type="number"
