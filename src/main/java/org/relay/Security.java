@@ -46,14 +46,14 @@ class Security {
             // A custom header is required on every write. Cross-origin preflights are denied.
             .csrf(c -> c.disable()).cors(c -> c.disable())
             .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives(
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")))
+                "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")))
             .exceptionHandling(c -> c.authenticationEntryPoint((req,res,e) -> res.setStatus(401)))
             .authorizeHttpRequests(c -> c
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/session", "/api/register").permitAll()
                 .requestMatchers("/api/team/**", "/actuator/prometheus").hasRole("ADMIN")
-                .requestMatchers("/api/session", "/api/password").authenticated()
+                .requestMatchers("/api/session", "/api/password", "/api/maps").authenticated()
                 .requestMatchers("/api/mine/requests/**").hasRole("REQUESTER")
                 .requestMatchers("/api/mine/supplies/**").hasRole("PROVIDER")
                 .requestMatchers("/api/mine/**").hasAnyRole("REQUESTER","PROVIDER")

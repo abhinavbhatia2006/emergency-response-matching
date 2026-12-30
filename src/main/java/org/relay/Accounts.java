@@ -149,6 +149,7 @@ class Accounts implements ApplicationRunner {
     }
 
     @PostMapping("/register")
+    @Transactional
     User register(@Valid @RequestBody NewUser input, HttpServletRequest request) {
         if (input.role()!=Role.PROVIDER && input.role()!=Role.REQUESTER)
             throw new Failure(403,"Only community roles can register.");
@@ -176,7 +177,18 @@ class Accounts implements ApplicationRunner {
         if (!user(p.getName()).enabled()) throw Failure.conflict();
         if (db.update("UPDATE operators SET enabled=? WHERE login=?",input.enabled(),login)==0)
             throw Failure.missing();
-        if (!input.enabled()) db.update("DELETE FROM sessions WHERE login=?",login);
+        if (!input.enabled()) {
+            db.update("DELETE FROM sessions WHERE login=?",login);
+            db.update("""
+                WITH paused AS (
+                  UPDATE supplies SET active=false,version=version+1 WHERE active AND id IN
+                    (SELECT supply_id FROM submissions WHERE owner=? AND supply_id IS NOT NULL)
+                  RETURNING id
+                )
+                INSERT INTO events(actor,action,supply_id,detail)
+                  SELECT ?,'PAUSED',id,'Provider suspended' FROM paused
+                """,login,p.getName());
+        }
         records.event(p.getName(),input.enabled() ? "ENABLED" : "SUSPENDED",null,null,login);
         return user(login);
     }

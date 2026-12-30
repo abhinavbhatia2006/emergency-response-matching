@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, message } from './api'
+import { RecordMap } from './Map'
 import {
   actions,
   age,
@@ -66,14 +67,17 @@ export function Timeline({ events, open }: { events: Log[]; open: Open }) {
   )
 }
 const verbs: Record<string, string> = {
+  RETURN: 'Confirm return',
   DISPATCH: 'Confirm dispatch',
   DELIVER: 'Confirm delivery',
   RELEASE: 'Find another supply',
   CANCEL: 'Cancel request',
 }
 const descriptions: Record<string, string> = {
+  RETURN:
+    'Use only after all units have physically returned to the provider in usable condition. This will return stock and seek a different source.',
   DISPATCH:
-    'Verify the route and collection with the provider first. Dispatched stock cannot be released.',
+    'Verify the route and collection with the provider first. Confirm only when the goods leave.',
   DELIVER:
     'Confirm receipt at the destination. This will consume the reserved units and close the request.',
   RELEASE:
@@ -134,6 +138,7 @@ export function Details({
   const [error, setError] = useState('')
   const [rev, setRev] = useState(0)
   const [action, setAction] = useState('')
+  const [viewMap, setViewMap] = useState(false)
   const { busy, alert, submit } = useSubmit()
   const path = selection.kind + '/' + selection.id
   function refresh() {
@@ -189,6 +194,10 @@ export function Details({
             {row.location.site} · {row.location.lat}, {row.location.lon}
           </p>
           {data?.contact && <p className="notice">Callback · {data.contact}</p>}
+          <details onToggle={(e) => setViewMap(e.currentTarget.open)}>
+            <summary>View location on map</summary>
+            {viewMap && <RecordMap row={row} supply={data?.supply} />}
+          </details>
           {'state' in row ? (
             <>
               <div className="row">
@@ -227,10 +236,12 @@ export function Details({
                   >
                     <p>{descriptions[action]}</p>
                     <label>
-                      {['RELEASE', 'CANCEL'].includes(action) ? 'Reason' : 'Handoff note (optional)'}
+                      {['RELEASE', 'CANCEL', 'RETURN'].includes(action)
+                        ? 'Reason'
+                        : 'Handoff note (optional)'}
                       <input
                         name="reason"
-                        required={['RELEASE', 'CANCEL'].includes(action)}
+                        required={['RELEASE', 'CANCEL', 'RETURN'].includes(action)}
                         maxLength={240}
                       />
                     </label>
