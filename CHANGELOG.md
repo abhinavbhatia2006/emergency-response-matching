@@ -1,5 +1,14 @@
 # Release history
 
+## 1.0.0
+
+- Standardized Sahara naming across the Java service, HTTP clients, database, containers and deployment artifacts. Upgrading a pre-1.0 Compose installation requires migrating the original database. Sign in again after upgrading.
+- Replaced summary cards with a workload breakdown and direct links to urgent, waiting and stalled records. Added clearer mobile status explanations and confirmation screens.
+
+- Added expiring, single-use account recovery and searchable account management.
+- Added queue and review metrics, pinned container build inputs and a repeatable contention check.
+- Added a Kubernetes deployment, release builds, environment configuration and recovery instructions.
+
 ## 0.4.0
 
 - Added interactive coordinate picking, coverage and request radius maps.

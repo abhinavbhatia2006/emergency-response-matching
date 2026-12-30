@@ -1,5 +1,9 @@
 # Sahara
 
+[![Verify](https://github.com/abhinavbhatia2006/emergency-response-matching/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/abhinavbhatia2006/emergency-response-matching/actions/workflows/verify.yml)
+
+[API and matching rules](docs/api.md) · [Deployment and recovery](docs/operations.md) · [Release history](CHANGELOG.md)
+
 Sahara helps a relief team match requests with verified local supplies. Requesters and providers have private workspaces. Dispatchers review submissions, reserve stock and confirm handoffs.
 
 This service coordinates logistics. It does not contact emergency services or guarantee a response.
@@ -35,3 +39,26 @@ Use **Pick on map** in a submission or enter latitude and longitude directly. Th
 The application defaults to a coordinate grid. Local Compose enables an optional street layer. Turning it on shares the viewed area and browser connection information with OpenStreetMap. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Follow the [tile service policy](https://operations.osmfoundation.org/policies/tiles/). For a production installation, set `MAP_TILES=LOCAL` and route same-origin `/tiles/{z}/{x}/{y}.png` requests to an approved OSM-derived tile service, or use `GRID` to keep all mapping local.
 
 Released under the [MIT license](LICENSE).
+
+## Development and testing
+
+Use Java 25, the included Maven wrapper, Node.js 22.20 or later and Docker. Build the console before packaging the Java service. The integration suite resets test tables in a dedicated database named `sahara_test`. Never point it at a shared database.
+
+```sh
+docker run --name sahara-tests --rm -d -p 127.0.0.1:54987:5432 -e POSTGRES_USER=sahara -e POSTGRES_DB=sahara_test -e POSTGRES_PASSWORD=local-validation-only postgis/postgis:17-3.5
+cd web
+npm ci
+npm test
+npm run build
+cd ..
+./mvnw clean verify
+docker stop sahara-tests
+```
+
+On Windows use `.\mvnw.cmd clean verify`. If PostgreSQL is still initializing, wait until `docker exec sahara-tests pg_isready -h 127.0.0.1 -U sahara -d sahara_test` succeeds. The server embeds the console from `web/dist`. For UI development, use `npm run dev` in `web` with the API running on localhost port 8080.
+
+End-to-end tests require Chrome and a disposable Compose installation with its initial credentials. They create synthetic accounts, stock, requests and activity. In `e2e` run `npm ci` then `node --env-file=../.env --test workflow.test.mjs`. The [CI workflow](.github/workflows/verify.yml) also runs concurrent HTTP traffic through two application instances, restarts the stack and checks database invariants. The [load harness](scripts/load.py) only targets loopback.
+
+## Release process
+
+Open one pull request per release branch. Require both verification jobs before merging. Tag the merged commit with its semantic version. The tag workflow packages the tested container archive, runnable JAR, deployment template and SHA-256 checksums as GitHub Actions artifacts. Promote those artifacts through staging and production using the [operations guide](docs/operations.md).

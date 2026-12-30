@@ -1,6 +1,6 @@
-package org.relay;
+package org.sahara;
 
-import static org.relay.Model.*;
+import static org.sahara.Model.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -46,13 +46,18 @@ class Records {
             .stream().findFirst().orElseThrow(Failure::missing);
     }
 
-    List<Job> jobs(long before, State state, Item item, Priority priority, int limit) {
+    List<Job> jobs(long before, State state, Item item, Priority priority, Window window, int limit) {
         var args = new ArrayList<Object>();
         String sql = REQUESTS + " WHERE id < ?";
         args.add(before);
         if (state != null) { sql += " AND state=?"; args.add(state.name()); }
         if (item != null) { sql += " AND item=?"; args.add(item.name()); }
         if (priority != null) { sql += " AND priority=?"; args.add(priority.name()); }
+        if (window != null) sql += switch(window) {
+            case OVERDUE -> " AND state='WAITING' AND created_at<now()-interval '15 minutes'";
+            case STALE -> " AND state='RESERVED' AND updated_at<now()-interval '30 minutes'";
+            case TODAY -> " AND state='DELIVERED' AND updated_at>=date_trunc('day',now(),'UTC')";
+        };
         args.add(limit);
         return db.query(sql + " ORDER BY id DESC LIMIT ?", JOB, args.toArray());
     }

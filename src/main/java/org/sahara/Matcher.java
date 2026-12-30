@@ -1,4 +1,4 @@
-package org.relay;
+package org.sahara;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
@@ -73,27 +73,27 @@ class Matcher {
 }
 
 @Component
-@ConditionalOnProperty(name="relay.matching.enabled", havingValue="true")
+@ConditionalOnProperty(name="sahara.matching.enabled", havingValue="true")
 class QueueWorker {
     private final Matcher matcher;
     private final MeterRegistry metrics;
     private final int batch;
 
-    QueueWorker(Matcher matcher, MeterRegistry metrics, @Value("${relay.matching.batch}") int batch) {
+    QueueWorker(Matcher matcher, MeterRegistry metrics, @Value("${sahara.matching.batch}") int batch) {
         this.matcher = matcher;
         this.metrics = metrics;
         this.batch = batch;
     }
 
-    @Scheduled(fixedDelayString="${relay.matching.delay}")
+    @Scheduled(fixedDelayString="${sahara.matching.delay}")
     void drain() {
         for (int i=0; i<batch; i++) {
             try {
                 var result = matcher.one();
                 if (result == Matcher.Outcome.EMPTY) break;
-                metrics.counter("relay.match", "result", result.name()).increment();
+                metrics.counter("sahara.match", "result", result.name()).increment();
             } catch (RuntimeException ex) {
-                metrics.counter("relay.match", "result", "ERROR").increment();
+                metrics.counter("sahara.match", "result", "ERROR").increment();
                 throw ex;
             }
         }

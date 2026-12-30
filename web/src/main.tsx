@@ -16,7 +16,7 @@ import {
   type Log,
   type Selection,
 } from './domain'
-import { Brand, Icon, type IconName } from './Icons'
+import { Brand, Icon } from './Icons'
 import { Login, Modal, Options, Intake, AccountForm, useSubmit } from './Forms'
 import { Details, Timeline, Badge } from './Details'
 import './style.css'
@@ -40,6 +40,8 @@ const size = 25
 function Console({ user, leave }: { user: User; leave: (notice?: string) => void }) {
   const [page, setPage] = useState<Page>('grid')
   const [modal, setModal] = useState<Dialog>(null)
+  const [recovery, setRecovery] = useState<{ login: string; code: string }>()
+  const [prefix, setPrefix] = useState('')
   const [menu, setMenu] = useState(false)
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [cursors, setCursors] = useState<number[]>([])
@@ -89,7 +91,7 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
           home || page === 'requests' ? api<RequestRow[]>('requests?' + (home ? 'limit=8' : query)) : [],
           stock ? api<Supply[]>('supplies?' + query) : [],
           home || page === 'history' ? api<Log[]>('events?' + (home ? 'limit=7' : query)) : [],
-          page === 'team' ? api<User[]>('team') : [],
+          page === 'team' ? api<User[]>('team?prefix=' + encodeURIComponent(prefix)) : [],
           home ? api<Stats>('summary') : undefined,
         ])
         if (id === generation.current) {
@@ -111,29 +113,15 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
       clearInterval(timer)
       document.removeEventListener('visibilitychange', load)
     }
-  }, [page, filters, cursors, cycle])
+  }, [page, filters, cursors, cycle, prefix])
   const rows = stock ? data?.supplies : page === 'history' ? data?.events : data?.jobs
   const stats = data?.stats
-  const tiles: [string, number, string, IconName, Page, Record<string, string>][] = stats
+  const active = stats ? stats.waiting + stats.reserved + stats.dispatched : 0
+  const breakdown = stats
     ? [
-        ['Waiting', stats.waiting, stats.urgent + ' urgent', 'clock', 'requests', { state: 'WAITING' }],
-        ['Reserved', stats.reserved, 'Ready for review', 'supplies', 'requests', { state: 'RESERVED' }],
-        [
-          'In transit',
-          stats.dispatched,
-          'Awaiting receipt',
-          'truck',
-          'requests',
-          { state: 'DISPATCHED' },
-        ],
-        [
-          'Delivered today',
-          stats.deliveredToday,
-          'Since 00:00 UTC',
-          'check',
-          'requests',
-          { state: 'DELIVERED' },
-        ],
+        { name: 'Waiting', n: stats.waiting, state: 'WAITING' },
+        { name: 'Reserved', n: stats.reserved, state: 'RESERVED' },
+        { name: 'In transit', n: stats.dispatched, state: 'DISPATCHED' },
       ]
     : []
   function filter(key: string, label: string, values: Record<string, string>) {
@@ -236,8 +224,7 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
         <section className="workspace">
           <div className="heading">
             <div>
-              <small className="eyebrow">Relief coordination</small>
-              <h1>{pages[page]}</h1>
+              <h1>{home ? 'Dispatch overview' : pages[page]}</h1>
             </div>
             <div className="actions">
               {page === 'team' ? (
@@ -269,35 +256,78 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
           {alert}
           {home && stats && (
             <>
-              <div className="tiles">
-                {tiles.map(([label, n, sub, icon, to, filter], i) => (
-                  <button key={label} className={'tile tint' + i} onClick={() => navigate(to, filter)}>
-                    <span className="tile-icon">
-                      <Icon name={icon} size={20} />
-                    </span>
-                    <span>{label}</span>
-                    <strong>{n.toLocaleString()}</strong>
-                    <small>{sub}</small>
-                  </button>
-                ))}
+              <div className="dispatch">
+                <section className="volume">
+                  <div className="volume-title">
+                    <h2>
+                      {active.toLocaleString()} active {active === 1 ? 'request' : 'requests'}
+                    </h2>
+                    <button className="link" onClick={() => navigate('requests', { window: 'TODAY' })}>
+                      {stats.deliveredToday.toLocaleString()} delivered today
+                    </button>
+                  </div>
+                  <div className="proportion" aria-hidden="true">
+                    {breakdown
+                      .filter((row) => row.n > 0)
+                      .map((row) => (
+                        <span key={row.state} className={'phase-' + row.state} style={{ flex: row.n }} />
+                      ))}
+                  </div>
+                  <div className="breakdown">
+                    {breakdown.map((row) => (
+                      <button key={row.state} onClick={() => navigate('requests', { state: row.state })}>
+                        <i className={'phase-' + row.state} />
+                        {row.name} <b>{row.n.toLocaleString()}</b>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <section className="attention">
+                  <h2>Needs attention</h2>
+                  {stats.urgent > 0 && (
+                    <button
+                      className="urgent-link"
+                      onClick={() => navigate('requests', { state: 'WAITING', priority: 'URGENT' })}
+                    >
+                      <b>{stats.urgent}</b>Urgent and waiting
+                      <Icon name="next" size={14} />
+                    </button>
+                  )}
+                  {write && stats.pending > 0 && (
+                    <button onClick={() => navigate('review')}>
+                      <b>{stats.pending}</b>Awaiting review
+                      <Icon name="next" size={14} />
+                    </button>
+                  )}
+                  {stats.overdue > 0 && (
+                    <button onClick={() => navigate('requests', { window: 'OVERDUE' })}>
+                      <b>{stats.overdue}</b>Waiting over 15 min
+                      <Icon name="next" size={14} />
+                    </button>
+                  )}
+                  {stats.stale > 0 && (
+                    <button onClick={() => navigate('requests', { window: 'STALE' })}>
+                      <b>{stats.stale}</b>Reserved over 30 min
+                      <Icon name="next" size={14} />
+                    </button>
+                  )}
+                  {!(stats.urgent || stats.overdue || stats.stale || (write && stats.pending)) && (
+                    <p>
+                      <Icon name="check" />
+                      No outstanding alerts
+                    </p>
+                  )}
+                </section>
               </div>
-              <div className="strip">
-                <Icon name="pin" size={16} />
+              <div className="supply-line">
                 <button className="link" onClick={() => navigate('supplies', { available: 'true' })}>
-                  {stats.availableSites} available listings
+                  <Icon name="supplies" size={16} />
+                  {stats.availableSites} available {stats.availableSites === 1 ? 'listing' : 'listings'}
                 </button>
-                <span>·</span>
-                <button className="link" onClick={() => navigate('requests', { state: 'WAITING' })}>
-                  {stats.overdue} waiting over 15 min
+                <button className="link" onClick={() => navigate('pin')}>
+                  View map
+                  <Icon name="arrow" size={14} />
                 </button>
-                <button className="link" onClick={() => navigate('requests', { state: 'RESERVED' })}>
-                  {stats.stale} reserved over 30 min
-                </button>
-                {write && (
-                  <button className="link" onClick={() => navigate('review')}>
-                    {stats.pending} awaiting review
-                  </button>
-                )}
               </div>
             </>
           )}
@@ -310,6 +340,11 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
                 <>
                   {filter('state', 'All statuses', states)}
                   {filter('priority', 'All priorities', priorities)}
+                  {filter('window', 'Any time', {
+                    OVERDUE: 'Waiting over 15 min',
+                    STALE: 'Reserved over 30 min',
+                    TODAY: 'Delivered today (UTC)',
+                  })}
                 </>
               )}
               <button className="link" onClick={() => navigate(page)}>
@@ -429,12 +464,49 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
               )}
               {page === 'team' && (
                 <section className="panel">
-                  {data.team.map((person) => (
+                  <div className="member">
+                    <input
+                      aria-label="Search users"
+                      maxLength={40}
+                      placeholder="Find by username prefix"
+                      value={prefix}
+                      onChange={(e) => setPrefix(e.target.value)}
+                    />
+                    {data.team.length > 100 && (
+                      <small>Showing the first 100 accounts. Narrow your search.</small>
+                    )}
+                    {!data.team.length && <small>No accounts found.</small>}
+                  </div>
+                  {data.team.slice(0, 100).map((person) => (
                     <div key={person.login} className="member">
                       <b>{person.login}</b>
                       <small>
                         {person.role} · {person.enabled ? 'Active' : 'Suspended'}
                       </small>
+                      {person.login !== user.login && person.enabled && (
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            run(async () => {
+                              if (
+                                !window.confirm(
+                                  'Confirm you verified the identity of ' +
+                                    person.login +
+                                    ' before issuing a recovery code.',
+                                )
+                              )
+                                return
+                              const result = await api<{ code: string }>(
+                                'team/' + person.login + '/recovery',
+                                {},
+                              )
+                              setRecovery({ login: person.login, code: result.code })
+                            })
+                          }
+                        >
+                          Issue recovery code
+                        </button>
+                      )}
                       {person.login !== user.login && (
                         <button
                           disabled={busy}
@@ -485,6 +557,20 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
           )}
         </section>
       </main>
+      {recovery && (
+        <Modal title={'Recovery for ' + recovery.login} close={() => setRecovery(undefined)}>
+          <p>
+            Share this single-use code privately with the verified account holder. It expires in 15
+            minutes.
+          </p>
+          <input
+            aria-label="Recovery code"
+            readOnly
+            value={recovery.code}
+            onFocus={(e) => e.target.select()}
+          />
+        </Modal>
+      )}
       {toast && (
         <div className="toast" role="status">
           {toast}

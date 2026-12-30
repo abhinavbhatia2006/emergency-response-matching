@@ -1,4 +1,4 @@
-package org.relay;
+package org.sahara;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -7,8 +7,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication(exclude = UserDetailsServiceAutoConfiguration.class)
 @EnableScheduling
-public class Relay {
+public class Sahara {
     public static void main(String[] args) {
-        SpringApplication.run(Relay.class, args);
+        SpringApplication.run(Sahara.class, args);
     }
 }

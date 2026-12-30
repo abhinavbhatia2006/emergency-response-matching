@@ -31,6 +31,20 @@ const decisions = {
   APPROVED: 'Approved',
 }
 
+const statusHelp = {
+  WAITING: 'We’re looking for a provider with enough stock in your area.',
+  RESERVED: 'Stock is set aside. Wait for the dispatch team to confirm the handoff.',
+  DISPATCHED: 'Your supplies are on the way. Keep your phone or email available.',
+  DELIVERED: 'The dispatch team has confirmed delivery.',
+  CANCELLED: 'This request is closed.',
+}
+const confirmText: Record<string, string> = {
+  Approve: 'Approve submission',
+  Decline: 'Decline submission',
+  Withdraw: 'Withdraw submission',
+  'Cancel request': 'Yes, cancel request',
+}
+
 function Submission({ card, review, refresh }: { card: Card; review: boolean; refresh: () => void }) {
   const [action, setAction] = useState('')
   const { busy, alert, submit } = useSubmit()
@@ -55,18 +69,23 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
         )}
       </div>
       <h2>{body.label}</h2>
+      {!review && state && <p className="next-step">{statusHelp[state]}</p>}
+      {!review && decision === 'PENDING' && (
+        <p className="next-step">The dispatch team will check your details before matching.</p>
+      )}
       <p>
         {'quantity' in body ? body.quantity : (card.total ?? body.total)} × {items[body.item]}{' '}
         {'priority' in body ? ' · ' + priorities[body.priority] + ' · ' + body.radiusKm + ' km' : ''}
       </p>
-      <p>
-        {body.location.site} · {body.location.lat}, {body.location.lon}
-      </p>
-      {review && (
-        <p className="notice">
-          Submitted by {card.owner} · {card.contact}
+      <p>{body.location.site}</p>
+      <details>
+        <summary>Location and callback details</summary>
+        <p>
+          Latitude {body.location.lat} · Longitude {body.location.lon}
         </p>
-      )}
+        <p>{card.contact}</p>
+      </details>
+      {review && <p className="notice">Submitted by {card.owner}</p>}
       {card.note && <p className="notice">Dispatch team · {card.note}</p>}
       {requestId && <small>Request {code({ kind: 'requests', id: requestId })}</small>}
       {supplyId && (
@@ -123,9 +142,12 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
                 close()
               })}
             >
+              <strong>
+                {body.label} · {body.location.site}
+              </strong>
               <p>
                 {review
-                  ? 'Verify the callback, location, quantity and urgency first. The account holder will see your note.'
+                  ? 'Verify the contact, location and quantity first. Your note will be visible to the account holder.'
                   : 'This will close your submission.'}
               </p>
               {(review || requestId) && (
@@ -135,9 +157,14 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
                 </label>
               )}
               {alert}
-              <button className="primary" disabled={busy}>
-                Confirm {action.toLowerCase()}
-              </button>
+              <div className="actions">
+                <button type="button" onClick={() => setAction('')}>
+                  Back
+                </button>
+                <button className={action === 'Approve' ? 'primary' : 'danger'} disabled={busy}>
+                  {confirmText[action]}
+                </button>
+              </div>
             </form>
           )}
         </Modal>
@@ -205,7 +232,7 @@ export function Board({ mode, cycle = 0 }: { mode: 'review' | 'mine' | 'pickups'
               ? 'New requests and offers will appear here.'
               : mode === 'pickups'
                 ? 'Reserved and dispatched stock will appear here.'
-                : 'Submit your first entry to follow it here.'}
+                : 'New submissions and status updates will appear here.'}
           </p>
         </div>
       )}
@@ -298,7 +325,7 @@ export function Portal({ user, leave }: { user: User; leave: (notice?: string) =
             ? 'Only offer stock that is ready for collection. Dispatchers will confirm availability before matching.'
             : 'Sahara coordinates relief supplies. For immediate danger, contact local emergency services. Submission does not guarantee delivery.'}
         </p>
-        <div className="actions">
+        <div className="actions portal-nav">
           {provider && (
             <>
               <button aria-pressed={mode === 'mine'} onClick={() => setMode('mine')}>

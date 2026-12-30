@@ -1,4 +1,4 @@
-package org.relay;
+package org.sahara;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -9,6 +9,7 @@ final class Model {
 
     enum Role { ADMIN, DISPATCHER, OBSERVER, REQUESTER, PROVIDER }
     enum Priority { URGENT, HIGH, NORMAL }
+    enum Window { OVERDUE, STALE, TODAY }
     enum State { WAITING, RESERVED, DISPATCHED, DELIVERED, CANCELLED }
     enum Action { DISPATCH, DELIVER, CANCEL, RELEASE, RETURN }
     enum Item {
@@ -19,13 +20,15 @@ final class Model {
                     @NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,
                     @NotNull @DecimalMin("-180") @DecimalMax("180") Double lon) {}
 
+    sealed interface Form permits Intake, Offer {}
+
     record Intake(@NotNull Item item, @NotBlank @Size(max=80) String label,
                   @NotNull @Valid Location location,
                   @Min(1) @Max(10000) int quantity,
-                  @Min(1) @Max(250) int radiusKm, @NotNull Priority priority) {}
+                  @Min(1) @Max(250) int radiusKm, @NotNull Priority priority) implements Form {}
 
     record Offer(@NotNull Item item, @NotBlank @Size(max=80) String label,
-                 @NotNull @Valid Location location, @Min(1) @Max(1000000) int total) {}
+                 @NotNull @Valid Location location, @Min(1) @Max(1000000) int total) implements Form {}
 
     record Transition(@NotNull @PositiveOrZero Long version, @NotNull Action action,
                       @Size(max=240) String reason) {}

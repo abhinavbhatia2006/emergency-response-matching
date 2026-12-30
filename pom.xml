@@ -8,9 +8,9 @@
     <version>4.1.4</version>
     <relativePath/>
   </parent>
-  <groupId>org.relay</groupId>
-  <artifactId>relay</artifactId>
-  <version>0.4.0</version>
+  <groupId>org.sahara</groupId>
+  <artifactId>sahara</artifactId>
+  <version>1.0.0</version>
   <properties>
     <java.version>25</java.version>
   </properties>
