@@ -1,0 +1,1 @@
+{"name":"relay-acceptance","private":true,"type":"module","scripts":{"test":"node --test workflow.test.mjs"},"devDependencies":{"playwright-core":"^1.66.1"}}
