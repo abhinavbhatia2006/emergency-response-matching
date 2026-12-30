@@ -8,10 +8,25 @@ permissions:
   contents: read
 jobs:
   oracle:
+    needs: integration
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sahara-service-${{ github.sha }}
+          path: target
+      - &runtime
+        name: Package the verified service with the production runtime
+        run: |
+          (cd target && sha256sum -c SHA256SUMS)
+          cp target/sahara-*.jar verified.jar
+          printf '\n!verified.jar\n' >> .dockerignore
+          sed -n '/^FROM eclipse-temurin:/,$p' Dockerfile | sed 's|COPY --from=service /sahara.jar .|COPY verified.jar sahara.jar|' > runtime.Dockerfile
+          grep -q '^COPY verified.jar sahara.jar$' runtime.Dockerfile
+          mv runtime.Dockerfile Dockerfile
       - name: Verify Arm deployment, HTTPS and database recovery
         run: bash deploy/oracle/verify.sh
   integration:
@@ -57,10 +72,13 @@ jobs:
             target/SHA256SUMS
           if-no-files-found: error
   acceptance:
+    needs: integration
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *download
+      - *runtime
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
@@ -96,9 +114,12 @@ jobs:
       - if: always()
         run: docker compose down --volumes --remove-orphans
   kubernetes:
+    needs: integration
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *download
+      - *runtime
       - name: Verify deployment, scaling and pod replacement
         run: bash scripts/cluster-test.sh
