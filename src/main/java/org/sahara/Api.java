@@ -45,6 +45,14 @@ class Api {
         return ops.transition(principal.getName(),id,input);
     }
 
+    record PriorityChange(@NotNull @PositiveOrZero Long version, @NotNull Priority priority,
+                          @NotBlank @Size(max=200) String reason) {}
+
+    @PostMapping("/requests/{id}/priority")
+    Job priority(Principal actor,@PathVariable long id,@Valid @RequestBody PriorityChange change) {
+        return ops.reprioritize(actor.getName(),id,change);
+    }
+
     @GetMapping("/supplies")
     List<Supply> supplies(@RequestParam(defaultValue="9223372036854775807") long before,
                           @RequestParam(required=false) Item item,

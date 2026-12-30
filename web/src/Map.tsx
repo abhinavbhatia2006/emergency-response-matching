@@ -202,15 +202,15 @@ export function Picker({
   )
 }
 
-export function RecordMap({ row, supply }: { row: RequestRow | Supply; supply?: Supply }) {
-  const pins: Pin[] = [row, ...(supply ? [supply] : [])].map((entry) => ({
+export function RecordMap({ row, supplies = [] }: { row: RequestRow | Supply; supplies?: Supply[] }) {
+  const pins: Pin[] = [row, ...supplies].map((entry) => ({
     ...entry.location,
     id: entry.id,
     label: entry.label,
     item: entry.item,
     kind: 'state' in entry ? 'requests' : 'supplies',
     units: 'quantity' in entry ? entry.quantity : entry.total,
-    status: 'state' in entry ? entry.state : 'ACTIVE',
+    status: 'state' in entry ? entry.state : entry.active ? 'ACTIVE' : 'PAUSED',
     radiusKm: 'state' in entry ? entry.radiusKm : 0,
   }))
   return <CoordinateMap pins={pins} fit />

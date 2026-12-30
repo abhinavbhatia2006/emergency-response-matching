@@ -14,8 +14,10 @@ class Operations {
     private final JdbcTemplate db;
     private final Records records;
     private final ObjectMapper json;
+    private final Allocations allocations;
 
-    Operations(JdbcTemplate db, Records records, ObjectMapper json) {
+    Operations(JdbcTemplate db, Records records, ObjectMapper json, Allocations allocations) {
+        this.allocations=allocations;
         this.db = db;
         this.records = records;
         this.json = json;
@@ -89,7 +91,8 @@ class Operations {
               SELECT q.request_id FROM supplies s JOIN requests r ON r.item=s.item
               JOIN match_queue q ON r.id=q.request_id
               WHERE s.id=? AND r.state='WAITING' AND q.due_at>now() AND q.blocked_at IS NULL AND q.faults=0
-                AND r.quantity<=s.total-s.reserved-s.delivered
+                AND s.total>s.reserved+s.delivered
+                AND (r.item NOT IN ('BED_NIGHT','PASSENGER_SEAT') OR r.quantity<=s.total-s.reserved-s.delivered)
                 AND ST_DWithin(r.position,s.position,250000,false)
                 AND ST_DWithin(r.position,s.position,r.radius_km*1000,false)
               ORDER BY r.position <-> s.position LIMIT 128 FOR UPDATE OF q SKIP LOCKED
@@ -101,6 +104,7 @@ class Operations {
         Job job = records.job(id, true);
         if (input.version() != job.version()) throw Failure.conflict();
         String reason = input.reason() == null ? "" : input.reason().strip();
+        var sites=job.supplyId()==null ? java.util.List.<Long>of() : allocations.lock(job,input.action());
         State next = switch (input.action()) {
             case DISPATCH -> {
                 require(job.state() == State.RESERVED);
@@ -108,7 +112,6 @@ class Operations {
             }
             case DELIVER -> {
                 require(job.state() == State.DISPATCHED);
-                returnUnits(job, true);
                 yield State.DELIVERED;
             }
             case CANCEL, RELEASE, RETURN -> {
@@ -117,9 +120,7 @@ class Operations {
                 require(returned ? job.state() == State.DISPATCHED :
                     job.state() == State.RESERVED || (!release && job.state() == State.WAITING));
                 if (reason.isBlank()) throw new Failure(400, "A reason is required.");
-                if (job.supplyId() != null) returnUnits(job, false);
                 if (release) {
-                    db.update("INSERT INTO exclusions(request_id,supply_id) VALUES(?,?)", id, job.supplyId());
                     db.update("INSERT INTO match_queue(request_id) VALUES(?)", id);
                 } else {
                     db.update("DELETE FROM match_queue WHERE request_id=?", id);
@@ -127,13 +128,19 @@ class Operations {
                 yield release ? State.WAITING : State.CANCELLED;
             }
         };
+        if (job.supplyId()!=null && next!=State.DISPATCHED) {
+            for (long site : allocations.settle(job,next)) {
+                if (next!=State.DELIVERED) wake(site);
+            }
+        }
         boolean keep = next == State.DELIVERED || next == State.DISPATCHED;
         db.update("""
             UPDATE requests SET state=?,supply_id=?,distance_m=?,updated_at=now(),version=version+1 WHERE id=?
             """, next.name(), keep ? job.supplyId() : null, keep ? job.distanceM() : null, id);
         String action = input.action()==Action.RETURN ? "RETURNED" :
             next == State.WAITING ? "RELEASED" : next.name();
-        records.event(actor, action, id, job.supplyId(), reason);
+        if (sites.isEmpty()) records.event(actor,action,id,null,reason);
+        for (long site:sites) records.event(actor,action,id,site,reason);
         return records.job(id, false);
     }
 
@@ -141,10 +148,13 @@ class Operations {
         if (!valid) throw new Failure(409, "Action unavailable in the current state.");
     }
 
-    private void returnUnits(Job job, boolean delivered) {
-        db.update("""
-            UPDATE supplies SET reserved=reserved-?,delivered=delivered+?,version=version+1 WHERE id=?
-            """, job.quantity(), delivered ? job.quantity() : 0, job.supplyId());
-        if (!delivered) wake(job.supplyId());
+    Job reprioritize(String actor,long id,Api.PriorityChange change) {
+        Job job=records.job(id,true);
+        require(job.state()==State.WAITING && job.version()==change.version() && job.priority()!=change.priority());
+        db.update("UPDATE requests SET priority=?,updated_at=now(),version=version+1 WHERE id=?",
+            change.priority().name(),id);
+        db.update("UPDATE match_queue SET due_at=now(),attempts=0 WHERE request_id=? AND faults=0",id);
+        records.event(actor,"PRIORITY_CHANGED",id,null,job.priority()+" to "+change.priority()+" · "+change.reason().strip());
+        return records.job(id,false);
     }
 }

@@ -16,7 +16,7 @@ import {
   type Selection,
   type Log,
 } from './domain'
-import { Modal, StockForm, useSubmit } from './Forms'
+import { Modal, Options, StockForm, useSubmit } from './Forms'
 import { Icon } from './Icons'
 
 type Open = (row: Selection) => void
@@ -67,6 +67,7 @@ export function Timeline({ events, open }: { events: Log[]; open: Open }) {
   )
 }
 const verbs: Record<string, string> = {
+  PRIORITY: 'Change priority',
   RETURN: 'Confirm return',
   DISPATCH: 'Confirm dispatch',
   DELIVER: 'Confirm delivery',
@@ -74,14 +75,15 @@ const verbs: Record<string, string> = {
   CANCEL: 'Cancel request',
 }
 const descriptions: Record<string, string> = {
+  PRIORITY: 'Record the verified change to the situation.',
   RETURN:
-    'Use only after all units have physically returned to the provider in usable condition. This will return stock and seek a different source.',
+    'Use only after all units have physically returned to their providers in usable condition. This will return stock and seek a different source.',
   DISPATCH:
-    'Verify the route and collection with the provider first. Confirm only when the goods leave.',
+    'Verify the route and collection with every provider. Confirm only when all goods leave together.',
   DELIVER:
     'Confirm receipt at the destination. This will consume the reserved units and close the request.',
   RELEASE:
-    'This returns the reservation and excludes the current supply from future matches for this request.',
+    'This returns the reservation and excludes all current sources from future matches for this request.',
   CANCEL: 'This permanently closes the request and returns any reserved units.',
 }
 function Match({ job, supply, open }: { job: RequestRow; supply: Supply; open: Open }) {
@@ -120,7 +122,8 @@ function Match({ job, supply, open }: { job: RequestRow; supply: Supply; open: O
     </div>
   )
 }
-type Detail = { row: RequestRow | Supply; events: Log[]; supply?: Supply; contact?: string }
+type Part = { supply: Supply; quantity: number; distanceM: number }
+type Detail = { row: RequestRow | Supply; events: Log[]; parts: Part[]; contact?: string }
 export function Details({
   selection,
   close,
@@ -156,8 +159,10 @@ export function Details({
           'events?' + (selection.kind === 'requests' ? 'request' : 'supply') + '=' + selection.id,
         ),
       ])
-      const supply =
-        'supplyId' in row && row.supplyId ? await api<Supply>('supplies/' + row.supplyId) : undefined
+      const parts =
+        'supplyId' in row && row.supplyId
+          ? await api<Part[]>(path + '/allocations?version=' + row.version)
+          : []
       const info = write
         ? await api<{ contact: string }[]>(
             'review/contact?' +
@@ -166,7 +171,7 @@ export function Details({
               selection.id,
           )
         : []
-      if (current) setData({ row, events, supply, contact: info[0]?.contact })
+      if (current) setData({ row, events, parts, contact: info[0]?.contact })
     }
     load().catch((e) => {
       if (current) setError(message(e))
@@ -209,7 +214,7 @@ export function Details({
           {data?.contact && <p className="notice">Callback · {data.contact}</p>}
           <details onToggle={(e) => setViewMap(e.currentTarget.open)}>
             <summary>View location on map</summary>
-            {viewMap && <RecordMap row={row} supply={data?.supply} />}
+            {viewMap && <RecordMap row={row} supplies={data?.parts.map((p) => p.supply)} />}
           </details>
           {'state' in row ? (
             <>
@@ -220,42 +225,79 @@ export function Details({
               <p>
                 {row.quantity} × {items[row.item]} · {row.radiusKm} km radius
               </p>
-              {data?.supply && <Match job={row} supply={data.supply} open={open} />}
+              {data?.parts.map((part) => (
+                <div key={part.supply.id}>
+                  <strong>
+                    {part.quantity} × {items[row.item]}
+                    {!part.supply.active && row.state === 'RESERVED' ? ' · Supply paused' : ''}
+                  </strong>
+                  <Match job={{ ...row, distanceM: part.distanceM }} supply={part.supply} open={open} />
+                </div>
+              ))}
+              {data && data.parts.length > 1 && (
+                <p className="notice">
+                  This is one combined handoff. Confirm every pickup before dispatch. Release or return
+                  applies to all sources.
+                </p>
+              )}
               {row.state === 'WAITING' && (
                 <p className="notice">
-                  Looking for one active source with enough units inside the search radius. Check nearby
-                  stock if the wait continues.
+                  Looking for enough active stock inside the search radius. Check nearby stock if the
+                  wait continues.
                 </p>
               )}
               {write &&
                 (!action ? (
                   <div className="actions">
-                    {actions(row.state).map((a, i) => (
-                      <button
-                        key={a}
-                        className={a === 'CANCEL' ? 'danger' : i === 0 ? 'primary' : ''}
-                        onClick={() => setAction(a)}
-                      >
-                        {verbs[a]}
-                      </button>
-                    ))}
+                    {[...actions(row.state), ...(row.state === 'WAITING' ? ['PRIORITY'] : [])].map(
+                      (a, i) => (
+                        <button
+                          key={a}
+                          className={a === 'CANCEL' ? 'danger' : i === 0 ? 'primary' : ''}
+                          onClick={() => setAction(a)}
+                        >
+                          {verbs[a]}
+                        </button>
+                      ),
+                    )}
                   </div>
                 ) : (
                   <form
                     onSubmit={submit(async (d) => {
-                      await api(path, { action, version: row.version, reason: d.reason || '' })
+                      if (action === 'PRIORITY')
+                        await api(path + '/priority', {
+                          priority: d.priority,
+                          version: row.version,
+                          reason: d.reason,
+                        })
+                      else await api(path, { action, version: row.version, reason: d.reason || '' })
                       done()
                     })}
                   >
                     <p>{descriptions[action]}</p>
+                    {action === 'PRIORITY' && (
+                      <label>
+                        New priority
+                        <select name="priority" required defaultValue="">
+                          <option disabled value="">
+                            Choose a different priority
+                          </option>
+                          <Options
+                            options={Object.fromEntries(
+                              Object.entries(priorities).filter(([key]) => key !== row.priority),
+                            )}
+                          />
+                        </select>
+                      </label>
+                    )}
                     <label>
-                      {['RELEASE', 'CANCEL', 'RETURN'].includes(action)
+                      {['RELEASE', 'CANCEL', 'RETURN', 'PRIORITY'].includes(action)
                         ? 'Reason'
                         : 'Handoff note (optional)'}
                       <input
                         name="reason"
-                        required={['RELEASE', 'CANCEL', 'RETURN'].includes(action)}
-                        maxLength={240}
+                        required={['RELEASE', 'CANCEL', 'RETURN', 'PRIORITY'].includes(action)}
+                        maxLength={action === 'PRIORITY' ? 200 : 240}
                       />
                     </label>
                     {alert}

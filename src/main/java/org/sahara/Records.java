@@ -31,7 +31,7 @@ class Records {
         r.getObject("distance_m", Double.class), r.getLong("version"),
         r.getTimestamp("created_at").toInstant(), r.getTimestamp("updated_at").toInstant());
 
-    private static final RowMapper<Supply> SUPPLY = (r, i) -> new Supply(
+    static final RowMapper<Supply> SUPPLY = (r, i) -> new Supply(
         r.getLong("id"), Item.valueOf(r.getString("item")), r.getString("label"), location(r),
         r.getInt("total"), r.getInt("reserved"), r.getInt("delivered"), r.getBoolean("active"),
         r.getLong("version"), r.getTimestamp("created_at").toInstant());
