@@ -1,0 +1,25 @@
+groups:
+  - name: sahara
+    rules:
+      - alert: SaharaBlockedReservation
+        expr: max(sahara_queue_blocked) > 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: Check blocked requests in the operations report before retrying.
+      - alert: SaharaMatchingLag
+        expr: max(sahara_queue_lag_seconds) > 120
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Check worker availability, writer locks and connection capacity.
+      - alert: SaharaMatchingErrors
+        expr: sum(increase(sahara_match_total{result=~"ERROR|RETRY"}[5m])) >= 5
+        labels: { severity: warning }
+        annotations:
+          summary: Inspect recent database and worker failures.
+      - alert: SaharaMetricsMissing
+        expr: absent_over_time(sahara_queue_ready[5m])
+        labels: { severity: critical }
+        annotations:
+          summary: Check service reachability and the authenticated scrape.

@@ -338,4 +338,55 @@ class OperationsTest {
         cookie = viewerCookie;
         assertEquals(401,call("summary",null,false).statusCode());
     }
+
+
+    @Test
+    void repeatedDatabaseFaultIsIsolatedAndCanBeRetried() throws Exception {
+        var site=stock(77.2,9);
+        var bad=request(3,Priority.URGENT);
+        request(2,Priority.NORMAL);
+        db.execute("ALTER TABLE events ADD CONSTRAINT fault CHECK (action!='RESERVED' OR request_id<>"+bad.id()+")");
+        try {
+            assertEquals("RETRY",matcher.one().name());
+            assertEquals(0,records.supply(site.id()).reserved());
+            assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+            for (int i=2;i<=5;i++) {
+                db.update("UPDATE match_queue SET due_at=now()");
+                assertEquals(i==5?"QUARANTINED":"RETRY",matcher.one().name());
+            }
+            assertEquals(2,records.supply(site.id()).reserved());
+            stock(77.2,10);
+            assertEquals(Matcher.Outcome.EMPTY,matcher.one());
+        } finally {
+            db.execute("ALTER TABLE events DROP CONSTRAINT fault");
+        }
+        signIn();
+        assertTrue(call("operations/blocked",null,false).body().contains("\"requestId\":"+bad.id()));
+        String path="operations/blocked/"+bad.id()+"/retry";
+        assertEquals(200,call(path,"{}",true).statusCode());
+        assertEquals(409,call(path,"{}",true).statusCode());
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+    }
+
+    void signIn() throws Exception {
+        db.update("UPDATE operators SET password_hash=? WHERE login='admin'",encoder.encode("test-password-3928"));
+        var auth=call("session","{\"login\":\"admin\",\"password\":\"test-password-3928\"}",true);
+        cookie=auth.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+    }
+
+    @Test
+    void inventoryShortageNeverQuarantinesAndDemandReportHasNoIdentifiers() throws Exception {
+        var waiting=request(8,Priority.URGENT);
+        for(int i=0;i<8;i++) {
+            db.update("UPDATE match_queue SET due_at=now()");
+            assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        }
+        signIn();
+        var report=call("operations/demand?days=7",null,false);
+        assertEquals(200,report.statusCode());
+        assertTrue(report.body().contains("\"units\":8"));
+        assertFalse(report.body().contains(waiting.label()));
+        assertEquals(400,call("operations/demand?days=400",null,false).statusCode());
+        assertEquals("[]",call("operations/blocked",null,false).body());
+    }
 }

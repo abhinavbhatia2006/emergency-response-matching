@@ -23,6 +23,8 @@ import './style.css'
 import { Portal, Board } from './Community'
 import { Coverage } from './Map'
 
+import { Reports } from './Reports'
+
 const pages = {
   grid: 'Overview',
   review: 'Review queue',
@@ -30,6 +32,7 @@ const pages = {
   supplies: 'Supplies',
   pin: 'Coverage map',
   history: 'Activity',
+  reports: 'Reports',
   team: 'Team',
 }
 type Page = keyof typeof pages
@@ -352,6 +355,7 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
               </button>
             </div>
           )}
+          {page === 'reports' && <Reports write={write} cycle={cycle} open={setModal} />}
           {page === 'review' && <Board mode="review" cycle={cycle} />}
           {page === 'pin' && <Coverage open={setModal} cycle={cycle} />}
           {page !== 'review' && !data && !error && <p role="status">Loading records…</p>}

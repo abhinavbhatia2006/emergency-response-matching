@@ -88,7 +88,7 @@ class Operations {
             UPDATE match_queue SET due_at=now(), attempts=0 WHERE request_id IN (
               SELECT q.request_id FROM supplies s JOIN requests r ON r.item=s.item
               JOIN match_queue q ON r.id=q.request_id
-              WHERE s.id=? AND r.state='WAITING' AND q.due_at>now()
+              WHERE s.id=? AND r.state='WAITING' AND q.due_at>now() AND q.blocked_at IS NULL AND q.faults=0
                 AND r.quantity<=s.total-s.reserved-s.delivered
                 AND ST_DWithin(r.position,s.position,250000,false)
                 AND ST_DWithin(r.position,s.position,r.radius_km*1000,false)

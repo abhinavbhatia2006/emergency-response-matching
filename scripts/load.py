@@ -91,4 +91,5 @@ if sum(j["state"]=="WAITING" for j in jobs)!=args.count-capacity:
 latencies = statistics.quantiles([e[1] for e in entries],n=100,method="inclusive")
 print(json.dumps({"submitted":len(entries),"clients":args.clients,"reserved":capacity,
                   "waiting":args.count-capacity,"submit_per_second":round(args.count/(ingested-start),1),
-                  "p95_submit_ms":round(latencies[94],1),"fill_seconds":round(filled-start,2)}))
+                  "p50_submit_ms":round(latencies[49],1),"p95_submit_ms":round(latencies[94],1),
+                  "p99_submit_ms":round(latencies[98],1),"fill_seconds":round(filled-start,2)}))

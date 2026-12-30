@@ -71,3 +71,12 @@ Pause intake if correctness is in doubt. Inspect rollout events and the current 
 ## Data handling
 
 All accounts share a single relief operation. Use a separate deployment and database for another organization. Callback details and coordinates are stored in PostgreSQL. Protect disks, backups, logs and the approved tile service. Operational and audit history is retained until an operator applies an approved retention process. Sessions expire after 12 hours, recovery codes after 15 minutes, and creation keys after at least 48 hours. Review local obligations and implement an approved redaction schedule before collecting real data.
+
+## Matching incidents
+
+Load [the Prometheus rules](../deploy/alerts.yaml) in a private monitoring system. Route critical alerts to the on-call dispatcher and database operator. Test routing with a synthetic failure before opening intake. A missing scrape needs investigation even when the last queue size was zero.
+
+1. For a growing ready queue, verify the writer and worker health, connection wait times and locks. If the database is saturated, slow intake and recover the writer before increasing workers. Keep a manual dispatch log during an outage.
+2. A reservation integrity error rolls back to a savepoint. The worker retries after approximately 5, 10, 20 and 40 seconds. The fifth consecutive integrity failure parks that request. Ordinary stock shortages retry indefinitely. Connection failures interrupt the batch without parking records.
+3. Open Reports and inspect the request and audit trail. Confirm stock with the providers. Resolve any migration or inventory discrepancies and run the [consistency checks](../deploy/checks.sql). Retry once, verify the result and record the incident. A retry never confirms a physical handoff. Cancel the request with a reason if it was handled manually.
+4. During the version 1.2 upgrade stop older matching workers before migration. Older binaries do not understand parked requests.

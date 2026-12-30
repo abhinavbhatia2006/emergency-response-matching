@@ -1,5 +1,10 @@
 # Release history
 
+## 1.2.0
+
+- Isolate failing reservations with savepoints, delayed retries and audited operator recovery.
+- Add a demand report, queue alerts and a larger dual-replica load check.
+
 ## 1.1.0
 
 - Added a single-host Oracle Cloud deployment for Arm with native PostGIS, automatic HTTPS, dedicated migration credentials and scheduled database backups.

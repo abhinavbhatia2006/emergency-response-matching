@@ -109,3 +109,9 @@ The matcher looks at up to 128 due jobs ordered by due time and ID. Within this 
 PostGIS filters by item, active stock, sufficient uncommitted capacity, exclusions and spherical radius. The nearest eligible unlocked source wins with the supply ID as tie breaker. Each request uses one source. The distance is a spherical estimate, not a route. Verify access, timing and transport separately. A worker commits the reservation, request state, audit event and queue removal together. A rollback leaves work available for another worker. Missing stock defers work for approximately 3 seconds, doubling to 120 seconds with jitter. New stock wakes up to 128 nearby eligible jobs.
 
 CANCEL, RELEASE and RETURN require reasons. RELEASE and RETURN exclude that source from subsequent matches for that request. RETURN is only for confirmed receipt of all usable goods back at the source. A lost or partially returned shipment requires manual reconciliation by the dispatch lead. Keep the original reservation until reconciled. Delivery permanently consumes the units. The overview flags waiting requests after 15 minutes and unconfirmed reservations after 30 minutes. The worker never releases goods solely on a timer.
+
+## Operations reports
+
+Staff can read `GET /api/operations/demand?days=7` for 1–90 UTC calendar days inclusive of today. Rows group currently known outcomes by intake date and item. Waiting, delivered and cancelled are request counts. Units sum all original requested quantities, including cancelled demand.
+
+`GET /api/operations/blocked` lists up to 100 oldest parked matches. Dispatchers and administrators can return one to the queue with `POST /api/operations/blocked/{id}/retry` and the usual write header. A duplicate retry returns 409.
