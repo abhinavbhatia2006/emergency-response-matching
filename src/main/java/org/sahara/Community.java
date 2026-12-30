@@ -1,6 +1,6 @@
-package org.relay;
+package org.sahara;
 
-import static org.relay.Model.*;
+import static org.sahara.Model.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.security.Principal;
@@ -15,7 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 @RequestMapping("/api")
 class Community {
-    record Submission<T>(@NotNull @Valid T body, @NotBlank @Size(max=100) String contact) {}
+    record Submission<T extends Form>(@NotNull @Valid T body, @NotBlank @Size(max=100) String contact) {}
     record Receipt(long id) {}
     record Decision(@NotNull Boolean approve, @NotBlank @Size(max=200) String note) {}
     record Card(long id, String kind, String owner, String contact, Object body, String decision,

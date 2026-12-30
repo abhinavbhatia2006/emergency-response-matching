@@ -1,4 +1,4 @@
-package org.relay;
+package org.sahara;
 
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
@@ -22,7 +22,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
 class Security {
-    static final String COOKIE = "relay_session";
+    static final String COOKIE = "sahara_session";
 
     static String digest(String value) {
         try {
@@ -51,7 +51,7 @@ class Security {
             .authorizeHttpRequests(c -> c
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/session", "/api/register").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/session", "/api/register","/api/recover").permitAll()
                 .requestMatchers("/api/team/**", "/actuator/prometheus").hasRole("ADMIN")
                 .requestMatchers("/api/session", "/api/password", "/api/maps").authenticated()
                 .requestMatchers("/api/mine/requests/**").hasRole("REQUESTER")
@@ -72,7 +72,7 @@ class Security {
         @Override
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                         FilterChain chain) throws IOException, ServletException {
-            if (!request.getMethod().equals("GET") && !"1".equals(request.getHeader("X-Relay"))) {
+            if (!request.getMethod().equals("GET") && !"1".equals(request.getHeader("X-Sahara"))) {
                 response.setStatus(403);
                 return;
             }

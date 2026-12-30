@@ -1,0 +1,73 @@
+# Operating Sahara
+
+## Installation choices
+
+The loopback Compose stack is for a workstation or acceptance testing. It binds only 127.0.0.1, uses plain HTTP and connects as the local database owner. Keep it off the public Internet. Production requires a dedicated PostgreSQL database, a protected network, a registry, an HTTPS ingress and an operational team.
+
+The application serves the production frontend and API on port 8080. It requires no sticky sessions, shared filesystem or separate message broker. Every replica can run the worker. PostgreSQL remains the consistency boundary and the primary availability dependency.
+
+| Setting | Meaning |
+| --- | --- |
+| DATABASE_URL | JDBC URL. For production, use the writer endpoint and verify the server identity with `sslmode=verify-full` and a mounted CA certificate. |
+| DATABASE_USER, DATABASE_PASSWORD | Runtime PostgreSQL credentials. Local username defaults to `sahara`. |
+| ADMIN_PASSWORD | Initial `admin` password on an empty database. Use a random 32-character value. Rotate it at first login. Omit it after provisioning. |
+| SECURE_COOKIES | Defaults to true. Compose overrides this for loopback. |
+| MAP_TILES | GRID, LOCAL or OSM. The cluster default GRID sends no tile traffic. LOCAL expects same-origin OSM-derived tiles. |
+| POOL_SIZE | Maximum application connections per process. Defaults to 16, set to 10 in Kubernetes. |
+| MATCHING_ENABLED | Defaults to true. Disable on API-only replicas or when rehearsing a restore. |
+| MATCHING_BATCH, MATCHING_DELAY_MS | Maximum transactions per worker cycle and delay between cycles. Defaults to 48 and 350. Use positive integers. |
+| APP_PORT | Host port used by Compose. Defaults to 8080. |
+| SPRING_FLYWAY_ENABLED | Defaults to true. Set to false only when migrations have run separately. |
+
+## Production rollout
+
+1. Provision a PostgreSQL 17 writer with PostGIS and btree_gist. Use a dedicated database and install both extensions in public as its administrator. Configure encrypted backups, point-in-time recovery, replica promotion and monitoring with your provider. Allow connections only from deployment and application networks.
+2. Have a migration role own the application schema. On an empty database run the versioned SQL in `src/main/resources/db/migration` with Flyway using that owner. Use Flyway's schema history for upgrades. The application can also migrate at startup with `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` and `SPRING_FLYWAY_URL`. Prefer an isolated migration job so the service cannot change schema. Set `SPRING_FLYWAY_ENABLED=false` on runtime pods after the separate migration. Never edit applied migrations.
+3. Grant the runtime role CONNECT, schema USAGE, SELECT on application tables, sequence USAGE and SELECT, and application DML. Limit events to INSERT and SELECT. Keep the runtime role out of administrator and replication roles. Apply the grants after every schema upgrade. Use [the grant example](../deploy/grants.sql) with an existing role named sahara_app.
+4. From the checked tag, build `docker build -t "$IMAGE" .` and push the image to your registry. Alternatively download the image archive from that tag's successful Verify workflow. Check `sha256sum -c sahara.tar.gz.sha256` and run `docker load -i sahara.tar.gz`. Retag and push it. Record the immutable registry digest.
+5. Create a namespace and use a secret manager to provision a Secret named `sahara-config` with the configured variable names above. Use a separate high-entropy initial administrator password. For a private registry, provide an image pull secret. Mount the PostgreSQL CA and set `sslrootcert` in the JDBC URL when required. Set up CPU metrics for the autoscaler.
+6. Set the registry and digest in a deployment copy of `deploy/kubernetes/kustomization.yaml`. Replace `newName` and replace `newTag` with `digest: sha256:...`. The checked-in image domain deliberately cannot resolve. Check the selected Kubernetes context before applying changes.
+
+```sh
+kubectl -n sahara apply --dry-run=server -k deploy/kubernetes
+kubectl -n sahara apply -k deploy/kubernetes
+kubectl -n sahara rollout status deployment/sahara --timeout=6m
+kubectl -n sahara get pods,hpa,pdb
+```
+
+7. Connect the ClusterIP service to the site's TLS gateway. Adapt [the ingress example](../deploy/ingress.example.yaml) with your ingress class, verified hostname and TLS Secret. Redirect HTTP to HTTPS, restrict origins, discard untrusted forwarded headers, accept requests only through the gateway, and exclude `/actuator` from public routes. Configure the private tile service before using LOCAL. Limit request bodies to 16 KiB, including chunked bodies, and rate limit account creation, login, reset, and submission by source. Keep request bodies, cookies and map query strings out of access logs. Configure network policy for approved ingress, DNS and database connections only.
+8. Before opening traffic, rotate the initial administrator credential, create a second administrator for recovery and test a synthetic request through dispatch. Verify operator staffing, escalation contacts, retention policy, backup recovery, real traffic budgets and the response process for outages. Place privileged access behind additional identity controls when required. The application does not provide MFA or identity proofing.
+
+## Capacity and monitoring
+
+The supplied HPA targets 65% CPU with three to twelve pods. With one surge pod, budget at least 130 application connections plus room for administration, migrations and database maintenance. Size this against the actual server. Avoid scaling beyond the writer's connection, I/O and lock budgets. The disruption budget requires two ready pods during voluntary disruptions. Spread across failure domains and validate that the cluster has capacity for a surge. Do not count on the autoscaler during database saturation.
+
+- `GET /actuator/health/liveness` measures process liveness. Readiness at `/actuator/health/readiness` also checks the database.
+- `GET /actuator/prometheus` requires an administrator session. Use a protected monitoring integration with short-lived credentials. Do not put a long-lived administrator password in scrape configuration.
+- Monitor HTTP errors, latency histograms, JVM memory, Hikari wait times, `sahara_match_total` by result, `sahara_queue_ready`, `sahara_queue_lag_seconds`, and `sahara_review_pending`. Aggregate queue gauges using max across replicas. Sum worker counter rates. A deferred attempt means no eligible unlocked stock was available, which can be normal.
+- Investigate growing ready lag, repeated worker errors and unavailable pods. Separate insufficient inventory from an unhealthy queue. Review urgent requests and stale reservations with the dispatch lead. Alert thresholds must reflect the team's response targets.
+
+## Backup and recovery drill
+
+Back up the database before each release. Use the same or a compatible PostgreSQL client and an isolated, empty restore target with the same extensions. Protect the dump as sensitive data. For local Compose with synthetic data, the following commands keep the dump in the database container during the drill.
+
+```sh
+docker compose exec -T db pg_dump -U sahara -d sahara -Fc -f /tmp/sahara.dump
+docker compose exec -T db createdb -U sahara restore_check
+docker compose exec -T db pg_restore -U sahara -d restore_check --no-owner --exit-on-error /tmp/sahara.dump
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U sahara -d restore_check < deploy/checks.sql
+```
+
+Use a new database name for subsequent drills. Both consistency queries should return zero rows. Container-local files are temporary. Store real backups on separate encrypted storage. For recovery, stop intake and matching, restore to a new writer, revoke all restored sessions and recovery codes, and reconcile post-backup physical handoffs with dispatch staff before re-enabling traffic. Confirm recent migrations and inventory totals. Record the actual recovery time and lost data interval.
+
+### Upgrading a pre-1.0 workstation
+
+The 1.0 Compose project uses a new volume, PostgreSQL role and database name. Stop the old application first. Back up the original database with its original user and verify that the dump is readable. Keep the original volume intact. Start only the new database with `docker compose up -d db --wait`. The image already initializes PostGIS. Install btree_gist as the new database owner, copy the dump to the new database container, and restore the application schema with `pg_restore --schema=public --no-owner --no-acl --single-transaction -U sahara -d sahara`. Excluding the other schemas avoids conflicts with extension-owned objects. Verify record counts and run the setup command to migrate and start the application. Check the application and run the consistency queries before retiring the original volume. Clients must sign in again and use the new write header.
+
+## Rollback
+
+Pause intake if correctness is in doubt. Inspect rollout events and the current Flyway version. For a compatible schema, roll back with `kubectl -n sahara rollout undo deployment/sahara`, then check rollout status, readiness and a read-only inventory sample. Otherwise keep the service isolated and deploy a forward fix or restore to a separate writer with explicit reconciliation. Older binaries may lack authorization rules for newer roles. Never expose a pre-community release against a database containing community accounts.
+
+## Data handling
+
+All accounts share a single relief operation. Use a separate deployment and database for another organization. Callback details and coordinates are stored in PostgreSQL. Protect disks, backups, logs and the approved tile service. Operational and audit history is retained until an operator applies an approved retention process. Sessions expire after 12 hours, recovery codes after 15 minutes, and creation keys after at least 48 hours. Review local obligations and implement an approved redaction schedule before collecting real data.

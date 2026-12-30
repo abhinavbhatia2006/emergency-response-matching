@@ -1,7 +1,7 @@
-package org.relay;
+package org.sahara;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.relay.Model.*;
+import static org.sahara.Model.*;
 import java.net.URI;
 import java.net.http.*;
 import java.util.*;
@@ -14,10 +14,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
-    "relay.matching.enabled=false", "relay.secure-cookies=false",
-    "relay.admin-password=test-password-3928",
-    "spring.datasource.url=${TEST_DATABASE_URL:jdbc:postgresql://127.0.0.1:54987/relay_test}",
-    "spring.datasource.username=${TEST_DATABASE_USER:relay}",
+    "sahara.matching.enabled=false", "sahara.secure-cookies=false",
+    "sahara.admin-password=test-password-3928",
+    "spring.datasource.url=${TEST_DATABASE_URL:jdbc:postgresql://127.0.0.1:54987/sahara_test}",
+    "spring.datasource.username=${TEST_DATABASE_USER:sahara}",
     "spring.datasource.password=${TEST_DATABASE_PASSWORD:local-validation-only}"
 })
 class OperationsTest {
@@ -34,8 +34,8 @@ class OperationsTest {
 
     @BeforeEach
     void reset() {
-        assertEquals("relay_test",db.queryForObject("SELECT current_database()",String.class));
-        db.execute("TRUNCATE submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+        assertEquals("sahara_test",db.queryForObject("SELECT current_database()",String.class));
+        db.execute("TRUNCATE recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
     }
 
     Job request(int quantity, Priority priority) {
@@ -94,6 +94,24 @@ class OperationsTest {
         change(records.job(urgent.id(),false),Action.CANCEL);
         assertEquals(Matcher.Outcome.RESERVED,matcher.one());
         assertEquals(site.id(),records.job(first.id(),false).supplyId());
+    }
+
+    @Test
+    void dashboardLinksReturnOnlyRecordsBehindTheirCounts() {
+        var old=request(1,Priority.NORMAL);
+        request(1,Priority.NORMAL);
+        db.update("UPDATE requests SET created_at=now()-interval '20 minutes' WHERE id=?",old.id());
+        var late=records.jobs(Long.MAX_VALUE,null,null,null,Window.OVERDUE,10);
+        assertEquals(1,late.size());
+        assertEquals(records.summary().overdue(),late.size());
+        assertEquals(old.id(),late.getFirst().id());
+        stock(77.2,5);
+        matcher.one();
+        matcher.one();
+        db.update("UPDATE requests SET updated_at=now()-interval '31 minutes' WHERE id=?",old.id());
+        assertEquals(1,records.jobs(Long.MAX_VALUE,null,null,null,Window.STALE,10).size());
+        assertEquals(1,records.summary().stale());
+        assertEquals(0,records.jobs(Long.MAX_VALUE,null,null,null,Window.TODAY,10).size());
     }
 
     @Test
@@ -178,6 +196,32 @@ class OperationsTest {
 
     final HttpClient client = HttpClient.newHttpClient();
     @Autowired Community community;
+    @Autowired Accounts accounts;
+    @Autowired Telemetry telemetry;
+
+    @Test
+    void dueWorkCanBeMonitoredWithoutConsumingJobs() {
+        request(1,Priority.NORMAL);
+        telemetry.refresh();
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        telemetry.refresh();
+    }
+
+    @Test
+    void recoveryIsSingleUseAndRevokesSessions() {
+        db.update("DELETE FROM operators WHERE login='recoverme'");
+        db.update("INSERT INTO operators VALUES ('recoverme','unused','REQUESTER')");
+        db.update("INSERT INTO sessions VALUES('active','recoverme',now()+interval '1 hour')");
+        String first=accounts.issue(()->ADMIN,"recoverme").get("code");
+        String code=accounts.issue(()->ADMIN,"recoverme").get("code");
+        var valid=new Accounts.Recovery("recoverme",code,"temporary-test-pass");
+        assertThrows(Failure.class,()->accounts.recover(new Accounts.Recovery("recoverme",first,valid.password())));
+        accounts.recover(valid);
+        assertThrows(Failure.class,()->accounts.recover(valid));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM sessions",Integer.class));
+        assertTrue(encoder.matches(valid.password(),db.queryForObject(
+            "SELECT password_hash FROM operators WHERE login='recoverme'",String.class)));
+    }
     @Autowired Coverage coverage;
 
     @Test
@@ -232,7 +276,7 @@ class OperationsTest {
             """;
         assertEquals(403,call("register",signup.replace("REQUESTER","ADMIN"),true).statusCode());
         assertEquals(200,call("register",signup,true).statusCode());
-        var auth=call("session",signup,true);
+        var auth=call("session",signup.replace(",\"role\":\"REQUESTER\"",""),true);
         cookie=auth.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
         for (var path:List.of("requests","supplies","team","summary","events","coverage","review","mine/supplies/pickups"))
             assertEquals(403,call(path,null,false).statusCode(),path);
@@ -257,7 +301,7 @@ class OperationsTest {
 
     HttpResponse<String> call(String path, String json, boolean header) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path));
-        if (header) builder.header("X-Relay","1");
+        if (header) builder.header("X-Sahara","1");
         if (!cookie.isEmpty()) builder.header("Cookie",cookie);
         if (json!=null) builder.header("Content-Type","application/json")
             .header("Idempotency-Key",UUID.randomUUID().toString()).POST(HttpRequest.BodyPublishers.ofString(json));

@@ -1,6 +1,6 @@
-package org.relay;
+package org.sahara;
 
-import static org.relay.Model.*;
+import static org.sahara.Model.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.security.Principal;
@@ -26,8 +26,9 @@ class Api {
                        @RequestParam(required=false) State state,
                        @RequestParam(required=false) Item item,
                        @RequestParam(required=false) Priority priority,
+                       @RequestParam(required=false) Window window,
                        @RequestParam(defaultValue="50") @Min(1) @Max(200) int limit) {
-        return records.jobs(before,state,item,priority,limit);
+        return records.jobs(before,state,item,priority,window,limit);
     }
 
     @GetMapping("/requests/{id}")

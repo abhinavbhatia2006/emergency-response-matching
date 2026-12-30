@@ -81,7 +81,56 @@ export function Options({ options }: { options: Record<string, string> }) {
 export function Login({ done, notice }: { done: (user: User) => void; notice: string }) {
   const { submit, busy, alert } = useSubmit()
   const [role, setRole] = useState('')
+  const [show, setShow] = useState(false)
   const [registered, setRegistered] = useState(false)
+  const [recovery, setRecovery] = useState(false)
+  const [recovered, setRecovered] = useState(false)
+  if (recovery)
+    return (
+      <main className="login">
+        <section>
+          <Brand />
+          <form
+            onSubmit={submit(async (data) => {
+              await api('recover', data)
+              setRecovered(true)
+              setRecovery(false)
+            })}
+          >
+            <h1>Reset password</h1>
+            <p>Ask your operations lead for a single-use recovery code. It expires after 15 minutes.</p>
+            <label>
+              Username
+              <input name="login" autoComplete="username" required />
+            </label>
+            <label>
+              Recovery code
+              <input name="code" autoComplete="one-time-code" required />
+            </label>
+            <label>
+              New password
+              <input
+                type="password"
+                name="password"
+                minLength={14}
+                maxLength={64}
+                autoComplete="new-password"
+                required
+              />
+            </label>
+            {alert}
+            <button disabled={busy} className="primary">
+              Reset password
+            </button>
+            <button type="button" onClick={() => setRecovery(false)}>
+              Back to sign in
+            </button>
+          </form>
+          <footer>Sahara · Relief coordination</footer>
+        </section>
+        <aside className="art" style={{ background: '#102f3a' }} />
+      </main>
+    )
   return (
     <main className="login">
       <section>
@@ -99,14 +148,13 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
           })}
         >
           <div>
-            <small className="eyebrow">Relief coordination</small>
             <h1>
               {role ? (role === 'PROVIDER' ? 'Offer supplies' : 'Request help') : 'Sign in to Sahara'}
             </h1>
             <p>
               {role
                 ? 'Create a ' + (role === 'PROVIDER' ? 'provider' : 'requester') + ' account.'
-                : 'Access your relief workspace.'}
+                : 'Track a request, offer supplies or manage dispatch.'}
             </p>
           </div>
           {alert ||
@@ -138,18 +186,28 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
               hyphens.
             </small>
           )}
-          <label>
-            Password
+          <div className="password">
+            <label htmlFor="password">Password</label>
+            <button type="button" className="link" aria-pressed={show} onClick={() => setShow(!show)}>
+              {show ? 'Hide password' : 'Show password'}
+            </button>
             <input
-              type="password"
+              type={show ? 'text' : 'password'}
+              id="password"
               name="password"
               autoComplete={role ? 'new-password' : 'current-password'}
               required
               minLength={role ? 14 : 1}
               maxLength={64}
             />
-          </label>
+          </div>
           {role && <small>Use 14–64 characters. Keep your password private.</small>}
+          {recovered && <p className="notice">Password reset. Sign in again.</p>}
+          {!role && (
+            <button type="button" className="link" onClick={() => setRecovery(true)}>
+              Forgot password?
+            </button>
+          )}
           <button className="primary" disabled={busy}>
             {busy ? 'Please wait…' : role ? 'Create account' : 'Sign in'}
             <Icon name="arrow" />
@@ -159,8 +217,8 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
               Back to sign in
             </button>
           ) : (
-            <div>
-              <p className="muted">New to Sahara? Create an account</p>
+            <div className="new-account">
+              <p className="muted">Create an account</p>
               <div className="pair signup">
                 <button
                   type="button"
@@ -184,7 +242,7 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
             </div>
           )}
         </form>
-        <footer>Sahara &nbsp; / &nbsp; Emergency response matching</footer>
+        <footer>For immediate danger, contact local emergency services.</footer>
       </section>
       <aside className="art" aria-hidden="true">
         <svg viewBox="0 0 700 850" preserveAspectRatio="xMidYMid slice">
@@ -415,7 +473,7 @@ export function StockForm({
     >
       <label>
         Lifetime units, including delivered
-        {community&&<small>Submit additional units above the approved total as a new offer.</small>}
+        {community && <small>Submit additional units above the approved total as a new offer.</small>}
         <input
           name="total"
           type="number"

@@ -11,7 +11,7 @@ export async function api<T>(path: string, body?: unknown, key?: string): Promis
   const response = await fetch('/api/' + path, {
     method,
     headers: {
-      'X-Relay': '1',
+      'X-Sahara': '1',
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(key ? { 'Idempotency-Key': key } : {}),
     },

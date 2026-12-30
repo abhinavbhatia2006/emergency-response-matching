@@ -176,6 +176,19 @@ export function Details({
     }
   }, [path, rev])
   const row = data?.row
+  useEffect(() => {
+    if (!row || !('state' in row) || row.state !== 'WAITING' || action || viewMap) return
+    const timer = setInterval(async () => {
+      if (document.hidden) return
+      try {
+        const latest = await api<RequestRow>(path)
+        if (latest.version !== row.version) setRev((v) => v + 1)
+      } catch (e) {
+        setError(message(e))
+      }
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [row, action, viewMap, path])
   return (
     <Modal title={code(selection)} close={close}>
       {error ? (

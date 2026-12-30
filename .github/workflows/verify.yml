@@ -14,12 +14,12 @@ jobs:
       postgres:
         image: postgis/postgis:17-3.5
         env:
-          POSTGRES_USER: relay
+          POSTGRES_USER: sahara
           POSTGRES_PASSWORD: local-validation-only
-          POSTGRES_DB: relay_test
+          POSTGRES_DB: sahara_test
         ports: ['54987:5432']
         options: >-
-          --health-cmd "pg_isready -U relay -d relay_test"
+          --health-cmd "pg_isready -U sahara -d sahara_test"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +36,19 @@ jobs:
       - working-directory: web
         run: npm ci && npm test && npm run build
       - run: ./mvnw -B -ntp verify
+      - run: kubectl kustomize deploy/kubernetes > target/sahara.yaml
+      - name: Prepare release files
+        run: |
+          cd target
+          sha256sum sahara-*.jar sahara.yaml > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sahara-service-${{ github.sha }}
+          path: |
+            target/sahara-*.jar
+            target/sahara.yaml
+            target/SHA256SUMS
+          if-no-files-found: error
   acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -47,7 +60,31 @@ jobs:
       - run: python3 scripts/setup.py
       - working-directory: e2e
         run: npm ci && node --env-file=../.env --test workflow.test.mjs
+      - name: Verify shared sessions and concurrent matching
+        run: |
+          set -a
+          . ./.env
+          set +a
+          docker compose run --no-deps -d --name sahara-peer -p 127.0.0.1:18083:8080 app
+          python3 scripts/load.py --disposable --port 8080 --peer 18083 --count 100
+          docker stop sahara-peer
+          docker compose restart app
+          docker compose up --wait -d
+          result=$(docker compose exec -T db psql -qAt -U sahara -d sahara -v ON_ERROR_STOP=1 < deploy/checks.sql)
+          test -z "$result"
+      - name: Package tested image
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          docker tag "$(docker compose images -q app | head -n 1)" "sahara:${GITHUB_REF_NAME#v}"
+          docker save "sahara:${GITHUB_REF_NAME#v}" | gzip > sahara.tar.gz
+          sha256sum sahara.tar.gz > sahara.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: sahara-container-${{ github.ref_name }}
+          path: sahara.tar.gz*
+          if-no-files-found: error
       - if: failure()
         run: docker compose logs --tail 80 app
       - if: always()
-        run: docker compose down --volumes
+        run: docker compose down --volumes --remove-orphans

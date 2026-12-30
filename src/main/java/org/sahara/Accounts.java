@@ -1,6 +1,6 @@
-package org.relay;
+package org.sahara;
 
-import static org.relay.Model.Role;
+import static org.sahara.Model.Role;
 import jakarta.servlet.http.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -27,6 +27,8 @@ class Accounts implements ApplicationRunner {
                    @NotNull @Size(min=14,max=64) String password, @NotNull Role role) {}
     record PasswordChange(@NotBlank @Size(max=64) String current, @NotNull @Size(min=14,max=64) String password) {}
     record Access(@NotNull Boolean enabled) {}
+    record Recovery(@NotBlank @Size(max=40) String login,@NotBlank @Size(max=64) String code,
+                    @NotNull @Size(min=14,max=64) String password) {}
 
     private final JdbcTemplate db;
     private final BCryptPasswordEncoder encoder;
@@ -35,10 +37,10 @@ class Accounts implements ApplicationRunner {
     private final String dummyHash;
     private final boolean secure;
 
-    @Value("${relay.admin-password}") private String bootstrap;
+    @Value("${sahara.admin-password}") private String bootstrap;
 
     Accounts(JdbcTemplate db, BCryptPasswordEncoder encoder, Records records,
-             @Value("${relay.secure-cookies}") boolean secure) {
+             @Value("${sahara.secure-cookies}") boolean secure) {
         this.db = db;
         this.encoder = encoder;
         this.records = records;
@@ -103,7 +105,7 @@ class Accounts implements ApplicationRunner {
         limit("ip:"+req.getRemoteAddr(),60);
         limit("user:"+Security.digest(body.login()),10);
         String hash = verify(body.login(),body.password());
-        String raw = HexFormat.of().formatHex(random.generateSeed(32));
+        String raw = token();
         int inserted = db.update("""
             INSERT INTO sessions SELECT ?,login,now()+interval '12 hours' FROM operators
             WHERE login=? AND enabled AND password_hash=? FOR SHARE
@@ -132,14 +134,52 @@ class Accounts implements ApplicationRunner {
         if (db.update("UPDATE operators SET password_hash=? WHERE login=? AND password_hash=?",
                 encoder.encode(input.password()),p.getName(),hash)==0) throw Failure.conflict();
         db.update("DELETE FROM sessions WHERE login=?", p.getName());
+        db.update("DELETE FROM recovery WHERE login=?",p.getName());
         records.event(p.getName(),"PASSWORD_CHANGED",null,null,"");
         cookie(res,"",Duration.ZERO);
     }
 
+    private String token() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    @PostMapping("/team/{login}/recovery")
+    @Transactional
+    Map<String,String> issue(Principal actor,@PathVariable String login) {
+        if (actor.getName().equals(login)) throw Failure.conflict();
+        if (db.queryForList("SELECT login FROM operators WHERE login=? AND enabled FOR UPDATE",
+                String.class,login).isEmpty()) throw Failure.missing();
+        String raw = token();
+        db.update("""
+            INSERT INTO recovery VALUES(?,?,now()+interval '15 minutes')
+            ON CONFLICT(login) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at
+            """, login,Security.digest(raw));
+        records.event(actor.getName(),"RECOVERY_ISSUED",null,null,login);
+        return Map.of("code",raw);
+    }
+
+    @PostMapping("/recover")
+    @Transactional
+    void recover(@Valid @RequestBody Recovery input) {
+        validate(input.password());
+        String login=input.login();
+        if (db.queryForList("SELECT login FROM operators WHERE login=? AND enabled FOR UPDATE",
+                String.class,login).isEmpty() || db.update("""
+                    DELETE FROM recovery WHERE login=? AND digest=? AND expires_at>now()
+                    """,login,Security.digest(input.code()))==0)
+            throw new Failure(400,"Invalid or expired recovery code.");
+        db.update("UPDATE operators SET password_hash=? WHERE login=?",encoder.encode(input.password()),login);
+        db.update("DELETE FROM sessions WHERE login=?",login);
+        records.event(login,"ACCOUNT_RECOVERED",null,null,"");
+    }
+
     @GetMapping("/team")
-    List<User> team() {
-        return db.query("SELECT login,role,enabled FROM operators ORDER BY login",
-            (r,i) -> new User(r.getString(1),Role.valueOf(r.getString(2)),r.getBoolean(3)));
+    List<User> team(@RequestParam(defaultValue="") @Size(max=40) String prefix) {
+        return db.query("""
+            SELECT login,role,enabled FROM operators WHERE starts_with(login,?) ORDER BY login LIMIT 101
+            """,(r,i) -> new User(r.getString(1),Role.valueOf(r.getString(2)),r.getBoolean(3)),prefix);
     }
 
     @PostMapping("/team")
@@ -149,7 +189,7 @@ class Accounts implements ApplicationRunner {
     }
 
     @PostMapping("/register")
-    @Transactional
+    @Transactional(noRollbackFor=Failure.class)
     User register(@Valid @RequestBody NewUser input, HttpServletRequest request) {
         if (input.role()!=Role.PROVIDER && input.role()!=Role.REQUESTER)
             throw new Failure(403,"Only community roles can register.");
@@ -179,6 +219,7 @@ class Accounts implements ApplicationRunner {
             throw Failure.missing();
         if (!input.enabled()) {
             db.update("DELETE FROM sessions WHERE login=?",login);
+            db.update("DELETE FROM recovery WHERE login=?",login);
             db.update("""
                 WITH paused AS (
                   UPDATE supplies SET active=false,version=version+1 WHERE active AND id IN
@@ -196,6 +237,7 @@ class Accounts implements ApplicationRunner {
     @Scheduled(fixedDelay=3600000)
     void expire() {
         db.update("DELETE FROM sessions WHERE expires_at<=now()");
+        db.update("DELETE FROM recovery WHERE expires_at<=now()");
         db.update("DELETE FROM login_limits WHERE reset_at<=now()");
         db.update("DELETE FROM commands WHERE created_at<now()-interval '48 hours'");
     }

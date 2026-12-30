@@ -1,6 +1,6 @@
-package org.relay;
+package org.sahara;
 
-import static org.relay.Model.*;
+import static org.sahara.Model.*;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;

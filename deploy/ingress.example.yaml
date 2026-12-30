@@ -1,0 +1,20 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sahara
+spec:
+  ingressClassName: replace-with-your-class
+  tls:
+    - hosts: [sahara.example.invalid]
+      secretName: sahara-tls
+  rules:
+    - host: sahara.example.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sahara
+                port:
+                  name: http

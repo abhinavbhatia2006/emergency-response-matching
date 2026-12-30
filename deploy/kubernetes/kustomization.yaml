@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - workload.yaml
+  - scaling.yaml
+images:
+  - name: sahara
+    newName: registry.example.invalid/sahara
+    newTag: 1.0.0
