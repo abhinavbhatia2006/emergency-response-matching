@@ -61,4 +61,6 @@ End-to-end tests require Chrome and a disposable Compose installation with its i
 
 ## Release process
 
-Open one pull request per release branch. Require both verification jobs before merging. Tag the merged commit with its semantic version. The tag workflow packages the tested container archive, runnable JAR, deployment template and SHA-256 checksums as GitHub Actions artifacts. Promote those artifacts through staging and production using the [operations guide](docs/operations.md).
+Open one pull request per release branch. Require the integration, browser and Kubernetes jobs before merging. The cluster test uses a disposable kind cluster, raises the autoscaler minimum from three to four pods and checks replacement after one pod is deleted. Validate CPU-driven scaling separately with production metrics and representative load.
+
+Tag the merged commit with its semantic version. The tag workflow packages the tested container archive, runnable JAR, deployment template and SHA-256 checksums as GitHub Actions artifacts. Promote those artifacts through staging and production using the [operations guide](docs/operations.md).
