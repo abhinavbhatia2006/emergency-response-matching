@@ -24,7 +24,7 @@ Open [Sahara](http://127.0.0.1:8080). Sign in as `admin` using the generated `AD
 2. Use **Request help** to create a requester account. Submit a smaller quantity of the same item near the supply.
 3. Sign in as an administrator or dispatcher. Verify both submissions in **Review queue**. Only approve real, confirmed stock and requests.
 4. Open **Requests** to inspect the reservation. Verify transport, access and recipients independently. Confirm dispatch when the goods leave and delivery when received.
-5. Check **Activity** for the trail of actions. The requester can track progress and the provider can see active pickups.
+5. Check **Activity** for the trail of actions. The requester can track progress and the provider can see active pickups. Open **Updates** in either workspace for the private activity feed. Use **Account security** to enroll an authenticator, save a recovery key or configure [optional email](docs/operations.md#notifications-and-upgrade-to-15).
 
 Use `docker compose stop` and `docker compose start --wait` to stop and resume. Running the setup command again builds upgrades and applies database migrations.
 

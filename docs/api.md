@@ -129,3 +129,18 @@ Dispatchers and administrators can POST to `/api/requests/{id}/priority` with ve
 All signed-in users can read GET /api/account/protection. POST /api/account/authenticator with password starts a ten-minute enrollment and returns the Base32 secret once. POST /api/account/authenticator/confirm with code returns a single-use backup. POST /api/session accepts an additional code field for enrolled users. Use a fresh six-digit authenticator code for each sign-in. POST /api/account/authenticator/disable requires password and code. A sign-in with a single-use backup permits replacement using the same session and password for ten minutes. Changing enrollment revokes other sessions.
 
 POST /api/account/reset-key with password replaces the saved self-service reset key. Use it once as the code on /api/recover. Password changes, recovery and suspension invalidate saved reset keys.
+
+## Private updates and email
+
+GET /api/account/updates returns the last 25 notifications for the current login. Each contains id, submissionId, action and createdAt. GET /api/account/stream uses server-sent events. On each refresh message fetch the current snapshot using the session cookie. A stream contains no user or submission data. Reconnect on timeout and refresh the snapshot periodically when disconnected.
+
+GET /api/mail reports whether the installation supports SMTP. POST /api/forgot with login returns 202 for any syntactically valid username, subject to throttling. A verified account with no live recovery code receives a 15-minute code for POST /api/recover. An outstanding code stays valid until used, replaced by an administrator, invalidated by an account change or expired.
+
+GET /api/account/email returns available, verified, pending and alerts. Use the usual write header on the following POST endpoints.
+
+| Path | Body fields | Effect |
+| --- | --- | --- |
+| /api/account/email | email, password | Start verification. The current address remains valid until replacement. |
+| /api/account/email/confirm | code | Verify once within 15 minutes. Disable alerts until explicitly enabled. |
+| /api/account/email/alerts | alerts (boolean) | Enable or disable generic status emails for the verified address. |
+| /api/account/email/remove | password | Remove the address, outstanding recovery code and queued messages. |

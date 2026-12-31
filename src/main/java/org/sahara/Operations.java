@@ -13,10 +13,12 @@ import tools.jackson.databind.ObjectMapper;
 class Operations {
     private final JdbcTemplate db;
     private final Records records;
+    private final Inbox inbox;
     private final ObjectMapper json;
     private final Allocations allocations;
 
-    Operations(JdbcTemplate db, Records records, ObjectMapper json, Allocations allocations) {
+    Operations(JdbcTemplate db, Records records, ObjectMapper json, Allocations allocations, Inbox inbox) {
+        this.inbox=inbox;
         this.allocations=allocations;
         this.db = db;
         this.records = records;
@@ -80,6 +82,7 @@ class Operations {
             throw new Failure(409, "Total cannot fall below reserved plus delivered units.");
         }
         records.event(actor, input.active() ? "UPDATED" : "PAUSED", null, id, "Total: " + input.total());
+        inbox.publish(input.active() ? "UPDATED" : "PAUSED",null,null,java.util.List.of(id));
         if (input.active()) wake(id);
         return records.supply(id);
     }
@@ -140,6 +143,7 @@ class Operations {
         String action = input.action()==Action.RETURN ? "RETURNED" :
             next == State.WAITING ? "RELEASED" : next.name();
         if (sites.isEmpty()) records.event(actor,action,id,null,reason);
+        inbox.publish(action,null,id,sites);
         for (long site:sites) records.event(actor,action,id,site,reason);
         return records.job(id, false);
     }
@@ -154,6 +158,7 @@ class Operations {
         db.update("UPDATE requests SET priority=?,updated_at=now(),version=version+1 WHERE id=?",
             change.priority().name(),id);
         db.update("UPDATE match_queue SET due_at=now(),attempts=0 WHERE request_id=? AND faults=0",id);
+        inbox.publish("PRIORITY_CHANGED",null,id,java.util.List.of());
         records.event(actor,"PRIORITY_CHANGED",id,null,job.priority()+" to "+change.priority()+" · "+change.reason().strip());
         return records.job(id,false);
     }

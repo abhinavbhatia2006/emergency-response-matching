@@ -93,3 +93,25 @@ Use the setup script for local installations or the server installer for Oracle.
 Stop earlier binaries before V7. Back up the database and settings, run migrations, refresh grants and deploy. New callback contacts and authenticator seeds are encrypted at the application boundary with AES-256-GCM. Old contacts are converted in batches. Verify `SELECT count(*) FROM submissions WHERE NOT protected_contact` reaches zero. Existing dumps, logs and old database pages may still contain plaintext. Restrict access and enforce retention. Other fields including labels and coordinates remain readable to the database. Do not put contact information into public descriptions or audit notes.
 
 Enroll an authenticator from Account security and save the one-time backup code privately. A password recovery key replaces the password only. It never removes an active second factor. After using a backup to sign in without the device, use the same session and password within ten minutes to disable the lost factor and enroll a replacement. Maintain a second administrator. Keep node clocks synchronized. Do not log request bodies, cookie values, codes or keys.
+
+## Notifications and upgrade to 1.5
+
+Stop old writers, apply V9 and refresh grants before enabling traffic. Keep the existing data key. Inbox inserts and mail intents commit with the corresponding review, reservation or transition. A rollback discards them together. Existing audit entries are not replayed. The inbox shows the latest 25 entries. A periodic cleanup prunes entries older than 30 days in batches.
+
+Allow unbuffered text/event-stream responses through the gateway. Keep idle timeouts above 30 seconds. Each instance accepts up to 2,000 streams and five per session. A batched query checks attached sessions and inbox versions every two seconds. The browser refreshes on reconnect and polls periodically. Desktop alerts require browser permission, a secure context and an open tab. Treat them as a convenience. Verify the current record before acting. Monitor sahara_stream_connections alongside socket, memory and database budgets.
+
+### Optional mail delivery
+
+Leave SAHARA_SMTP_HOST empty to disable outbound mail. For authenticated SMTP, supply SAHARA_SMTP_HOST, SAHARA_SMTP_PORT (default 587), SAHARA_SMTP_USER, SAHARA_SMTP_PASSWORD and SAHARA_MAIL_FROM through the runtime secret. For the single server use deploy/oracle/private/settings. For local testing use the ignored .env. Allow egress only to the approved SMTP endpoint. STARTTLS and server identity validation are required. Confirm the sender domain and sending quota with the provider. Test delivery using an operator-controlled inbox before enabling user access. External delivery and provider pricing depend on that service.
+
+The queue stores encrypted codes, and verified addresses are encrypted separately. Status emails contain no case details. Verification and reset jobs expire after 15 minutes, updates after one day. Delivery uses two concurrent slots per replica and two-minute leases. A crash after SMTP acceptance can produce a duplicate. An in-flight message may still arrive after opting out. SMTP acceptance does not establish inbox delivery.
+
+Review sahara_mail_delivery_total by result, sahara_mail_ready and sahara_mail_parked. Failed deliveries retry after 10, 20, 40 and 80 seconds. After five attempts the item parks until expiry. Check the provider, credentials, certificate chain and egress first. Inspect only metadata and retry an individual still-relevant job with a bound id after fixing the fault.
+
+```sql
+SELECT id,purpose,attempts,expires_at FROM mail_queue WHERE parked ORDER BY expires_at LIMIT 50;
+UPDATE mail_queue SET attempts=0,parked=false,due_at=now()
+WHERE id=$1 AND parked AND expires_at>now();
+```
+
+Leave mail disabled during restore drills. Before resuming a restored writer, purge stale mail jobs, pending verification challenges, restored sessions, password recovery codes and reset keys. Review second-factor enrollment, previously consumed backups and password changes since the snapshot. Reconcile account suspensions before restoring public access.

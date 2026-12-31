@@ -68,6 +68,9 @@ case "${1:-}" in
         dc exec -T db pg_restore --exit-on-error -U postgres -d "$database" < "$dump"
         result=$(sql "$database" < ../checks.sql)
         [[ -z "$result" ]] || { echo "Consistency check failed" >&2; exit 1; }
+        if [[ "${GITHUB_ACTIONS:-}" == true && "${SAHARA_DRILL_FIXTURE:-}" == 1 ]]; then
+            [[ "$(sql "$database" <<< "SELECT count(*) FROM requests r JOIN allocations a ON a.request_id=r.id JOIN supplies s ON s.id=a.supply_id WHERE r.state='RESERVED' AND r.quantity=2 AND a.quantity=2 AND s.reserved=2 AND s.total=3")" == 1 ]]
+        fi
         echo "Restore and consistency checks passed"
         ;;
     *) echo "Usage: bash cloud.sh deploy HOSTNAME | backup | drill" >&2; exit 2 ;;

@@ -133,9 +133,15 @@ class Accounts implements ApplicationRunner {
                 encoder.encode(input.password()),p.getName(),hash)==0) throw Failure.conflict();
         db.update("DELETE FROM sessions WHERE login=?", p.getName());
         db.update("DELETE FROM recovery WHERE login=?",p.getName());
-        factor.clearReset(p.getName());
+        clearRecovery(p.getName());
         records.event(p.getName(),"PASSWORD_CHANGED",null,null,"");
         cookie(res,"",Duration.ZERO);
+    }
+
+    private void clearRecovery(String login) {
+        factor.clearReset(login);
+        db.update("UPDATE mail_settings SET pending=NULL,deadline=NULL,proof=NULL WHERE login=?",login);
+        db.update("DELETE FROM mail_queue WHERE login=? AND purpose IN ('VERIFY','RESET')",login);
     }
 
     private String token() {
@@ -155,6 +161,7 @@ class Accounts implements ApplicationRunner {
             INSERT INTO recovery VALUES(?,?,now()+interval '15 minutes')
             ON CONFLICT(login) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at
             """, login,Security.digest(raw));
+        db.update("DELETE FROM mail_queue WHERE login=? AND purpose='RESET'",login);
         records.event(actor.getName(),"RECOVERY_ISSUED",null,null,login);
         return Map.of("code",raw);
     }
@@ -173,7 +180,7 @@ class Accounts implements ApplicationRunner {
         db.update("UPDATE operators SET password_hash=? WHERE login=?",encoder.encode(input.password()),login);
         db.update("DELETE FROM sessions WHERE login=?",login);
         db.update("DELETE FROM recovery WHERE login=?",login);
-        factor.clearReset(login);
+        clearRecovery(login);
         records.event(login,"ACCOUNT_RECOVERED",null,null,"");
     }
 
@@ -222,7 +229,8 @@ class Accounts implements ApplicationRunner {
         if (!input.enabled()) {
             db.update("DELETE FROM sessions WHERE login=?",login);
             db.update("DELETE FROM recovery WHERE login=?",login);
-            factor.clearReset(login);
+            clearRecovery(login);
+            db.update("DELETE FROM mail_queue WHERE login=?",login);
             db.update("""
                 WITH paused AS (
                   UPDATE supplies SET active=false,version=version+1 WHERE active AND id IN

@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
     "SAHARA_DATA_KEY=0a1b2c3d4e5f60718293a4b5c6d7e8f9112233445566778899aabbccddeeff00",
+    "sahara.mail.delay=3600000","SAHARA_SMTP_HOST=",
     "sahara.matching.enabled=false", "sahara.secure-cookies=false",
     "sahara.admin-password=test-password-3928",
     "spring.datasource.url=${TEST_DATABASE_URL:jdbc:postgresql://127.0.0.1:54987/sahara_test}",
@@ -22,6 +23,28 @@ import org.springframework.transaction.support.TransactionTemplate;
     "spring.datasource.password=${TEST_DATABASE_PASSWORD:local-validation-only}"
 })
 class OperationsTest {
+    static class TestMail extends MailGateway {
+        volatile boolean fail;
+        final List<String> codes=new CopyOnWriteArrayList<>();
+
+        TestMail(org.springframework.core.env.Environment env) { super(env); }
+        @Override boolean enabled() { return true; }
+        @Override void send(String recipient,String purpose,String code) {
+            assertEquals("test@example.invalid",recipient);
+            if (fail) throw new IllegalStateException("Mail offline");
+            codes.add(purpose+":"+code);
+        }
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class Transport {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        TestMail testMail(org.springframework.core.env.Environment env) { return new TestMail(env); }
+    }
+
+    @Autowired TestMail mail;
+    @Autowired MailDelivery delivery;
     @Autowired Operations ops;
     @Autowired Matcher matcher;
     @Autowired Records records;
@@ -36,7 +59,9 @@ class OperationsTest {
     @BeforeEach
     void reset() {
         assertEquals("sahara_test",db.queryForObject("SELECT current_database()",String.class));
-        db.execute("TRUNCATE authenticators, reset_keys, allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+        mail.codes.clear();
+        mail.fail=false;
+        db.execute("TRUNCATE inbox, mail_settings, mail_queue, authenticators, reset_keys, allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
     }
 
     Job request(int quantity, Priority priority) {
@@ -555,5 +580,162 @@ class OperationsTest {
         assertFalse(db.queryForObject("SELECT contact FROM submissions WHERE id=?",String.class,receipt.id()).contains("private phone"));
         assertEquals(receipt,community.offer(()->"privateowner",key,body));
         assertEquals("private phone",community.mine(()->"privateowner",Long.MAX_VALUE).getFirst().contact());
+    }
+
+
+    @Test
+    void requesterOnlySeesOwnCommittedUpdates() throws Exception {
+        String user="inboxtest";
+        db.update("DELETE FROM operators WHERE login=?",user);
+        String login="{\"login\":\"inboxtest\",\"password\":\"test-password-3928\"";
+        assertEquals(200,call("register",login+",\"role\":\"REQUESTER\"}",true).statusCode());
+        var auth=call("session",login+"}",true);
+        cookie=auth.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+        var receipt=community.request(()->user,UUID.randomUUID(),new Community.Submission<>(
+            new Intake(Item.MEAL,"Private label",BASE,2,10,Priority.NORMAL),"private phone"));
+        var decision=new Community.Decision(true,"Internal note");
+        tx.executeWithoutResult(status->{
+            community.review(()->ADMIN,receipt.id(),decision);
+            status.setRollbackOnly();
+        });
+        var empty=call("account/updates",null,false);
+        assertEquals(200,empty.statusCode());
+        assertEquals("[]",empty.body());
+        community.review(()->ADMIN,receipt.id(),decision);
+        stock(77.2,4);
+        matcher.one();
+        String activity=call("account/updates",null,false).body();
+        assertTrue(activity.contains("APPROVED") && activity.contains("RESERVED"));
+        assertFalse(activity.contains("private phone") || activity.contains("Private label") || activity.contains("Internal note"));
+        signIn();
+        assertEquals("[]",call("account/updates",null,false).body());
+    }
+
+    @Test
+    void resetRequestDoesNotDiscloseAccountExistence() throws Exception {
+        var known=call("forgot","{\"login\":\"admin\"}",true);
+        var unknown=call("forgot","{\"login\":\"not-a-user\"}",true);
+        assertEquals(202,known.statusCode());
+        assertEquals(known.statusCode(),unknown.statusCode());
+        assertEquals(known.body(),unknown.body());
+    }
+
+
+    private void startEmail() throws Exception {
+        signIn();
+        assertEquals(200,call("account/email","""
+            {"email":"test@example.invalid","password":"test-password-3928"}
+            """,true).statusCode());
+        assertFalse(db.queryForObject("SELECT pending FROM mail_settings",String.class).contains("test@"));
+    }
+
+    @Test
+    void verifiedEmailRecoversOnceUnderConcurrentDelivery() throws Exception {
+        startEmail();
+        String forgot="{\"login\":\"admin\"}";
+        call("forgot",forgot,true);
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM recovery",Integer.class));
+        assertTrue(delivery.deliverOne());
+        String confirm="{\"code\":\""+mail.codes.getFirst().substring("VERIFY:".length())+"\"}";
+        assertEquals(200,call("account/email/confirm",confirm,true).statusCode());
+        assertEquals(400,call("account/email/confirm",confirm,true).statusCode());
+        for (int i=0;i<3;i++) assertEquals(202,call("forgot",forgot,true).statusCode());
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            var results=pool.invokeAll(Collections.nCopies(8,(Callable<Boolean>)delivery::deliverOne));
+            int sent=0;
+            for(var result:results) if (result.get()) sent++;
+            assertEquals(1,sent);
+        }
+        assertEquals(2,mail.codes.size());
+        assertTrue(mail.codes.getLast().startsWith("RESET:"));
+        String code=mail.codes.getLast().substring("RESET:".length());
+        String reset="{\"login\":\"admin\",\"password\":\"test-password-3928\",\"code\":\""+code+"\"}";
+        assertEquals(200,call("recover",reset,true).statusCode());
+        assertEquals(401,call("session",null,false).statusCode());
+        assertEquals(400,call("recover",reset,true).statusCode());
+    }
+
+    @Test
+    void mailOutageBacksOffParksAndExpires() throws Exception {
+        startEmail();
+        mail.fail=true;
+        for (int i=0;i<5;i++) {
+            assertTrue(delivery.deliverOne());
+            assertFalse(delivery.deliverOne());
+            db.update("UPDATE mail_queue SET due_at=now()");
+        }
+        assertTrue(db.queryForObject("SELECT parked FROM mail_queue",Boolean.class));
+        mail.fail=false;
+        assertFalse(delivery.deliverOne());
+        db.update("UPDATE mail_queue SET expires_at=now()");
+        delivery.expire();
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM mail_queue",Integer.class));
+    }
+
+    @Test
+    void liveStreamSendsHintsAndClosesOnRevocation() throws Exception {
+        signIn();
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/account/stream"))
+            .header("Cookie",cookie).timeout(java.time.Duration.ofSeconds(10)).build();
+        var response=client.send(req,HttpResponse.BodyHandlers.ofLines());
+        assertEquals(200,response.statusCode());
+        try (var lines=response.body()) {
+            var iterator=lines.filter(line->line.startsWith("data:")).iterator();
+            assertEquals("data:refresh",iterator.next());
+            db.update("DELETE FROM sessions WHERE login='admin'");
+            assertFalse(CompletableFuture.supplyAsync(iterator::hasNext).get(10,TimeUnit.SECONDS));
+        }
+    }
+
+
+    @Test
+    void alertsRequireOptInAndCanBeWithdrawnBeforeDelivery() throws Exception {
+        startEmail();
+        assertTrue(delivery.deliverOne());
+        String code=mail.codes.getFirst().substring("VERIFY:".length());
+        assertEquals(200,call("account/email/confirm","{\"code\":\""+code+"\"}",true).statusCode());
+        var receipt=community.request(()->ADMIN,UUID.randomUUID(),new Community.Submission<>(
+            new Intake(Item.MEAL,"Private label",BASE,2,10,Priority.NORMAL),"private phone"));
+        community.review(()->ADMIN,receipt.id(),new Community.Decision(true,"Verified"));
+        assertFalse(delivery.deliverOne());
+        assertEquals(200,call("account/email/alerts","{\"alerts\":true}",true).statusCode());
+        stock(77.2,1);
+        stock(77.21,1);
+        matcher.one();
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM inbox WHERE action='RESERVED'",Integer.class));
+        assertTrue(delivery.deliverOne());
+        assertEquals("UPDATE:null",mail.codes.getLast());
+        var job=records.job(db.queryForObject("SELECT request_id FROM submissions",Long.class),false);
+        change(job,Action.DISPATCH);
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM mail_queue",Integer.class));
+        assertEquals(200,call("account/email/alerts","{\"alerts\":false}",true).statusCode());
+        assertFalse(delivery.deliverOne());
+    }
+
+    @Test
+    void smtpRefusesPlaintextTransport() throws Exception {
+        var env=new org.springframework.mock.env.MockEnvironment();
+        assertFalse(new MailGateway(env).enabled());
+        try(var server=new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
+            server.setSoTimeout(5000);
+            env.setProperty("SAHARA_SMTP_HOST","127.0.0.1");
+            env.setProperty("SAHARA_SMTP_PORT",""+server.getLocalPort());
+            env.setProperty("SAHARA_MAIL_FROM","sender@example.invalid");
+            var gateway=new MailGateway(env);
+            var sent=CompletableFuture.runAsync(()->assertThrows(org.springframework.mail.MailException.class,
+                ()->gateway.send("test@example.invalid","RESET","private code")));
+            try(var socket=server.accept()) {
+                socket.setSoTimeout(5000);
+                var writer=new java.io.PrintWriter(socket.getOutputStream(),true);
+                var reader=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream()));
+                writer.println("220 localhost ESMTP\r");
+                assertTrue(reader.readLine().startsWith("EHLO"));
+                writer.println("250 localhost\r");
+                String next=reader.readLine();
+                assertTrue(next==null || next.equals("QUIT"));
+                if (next!=null) writer.println("221 bye\r");
+            }
+            sent.get(10,TimeUnit.SECONDS);
+        }
     }
 }

@@ -20,6 +20,16 @@ printf '{"login":"admin","password":"%s"}' "$(cat private/initial-admin)" |
 grep -qi 'sahara_session=.*Secure.*HttpOnly.*SameSite=Strict' private/headers
 get -fb private/cookies https://localhost/api/maps | grep -q OSM
 test "$(dc exec -T db psql -U postgres -d sahara -Atc "SELECT has_table_privilege('sahara_app','events','DELETE') OR has_schema_privilege('sahara_app','public','CREATE')")" = f
-bash cloud.sh drill
+post() {
+    get -fb private/cookies -H 'Content-Type: application/json' -H 'X-Sahara: 1' \
+        -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" --data-binary "$2" "https://localhost/api/$1"
+}
+post supplies '{"item":"MEAL","label":"Depot","location":{"site":"Depot","lat":25,"lon":80},"total":3}' >/dev/null
+post requests '{"item":"MEAL","label":"Drill","location":{"site":"Drill","lat":25,"lon":80},"quantity":2,"priority":"NORMAL","radiusKm":10}' >/dev/null
+for i in {1..30}; do
+    if get -fb private/cookies https://localhost/api/requests | grep -q RESERVED; then break; fi
+    sleep 1
+done
+SAHARA_DRILL_FIXTURE=1 bash cloud.sh drill
 bash cloud.sh deploy localhost
 get --retry 5 --retry-connrefused -fb private/cookies https://localhost/api/session | grep -q ADMIN

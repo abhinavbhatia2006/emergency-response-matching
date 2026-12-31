@@ -147,7 +147,9 @@ test('community accounts share only a reviewed handoff', { timeout: 100000 }, as
     await button(staff, 'Approve submission').click()
     await card.waitFor({ state: 'detached' })
   }
-  await button(requester, 'Refresh').click()
+  await button(requester, 'Recent updates').click()
+  await requester.locator('.inbox li').filter({hasText:'reserved'}).waitFor()
+  await button(requester, 'Close').click()
   await requester.getByText('Reserved', { exact: true }).waitFor()
   await button(provider, 'Active pickups').click()
   await provider.getByText('Reserved', { exact: true }).waitFor()

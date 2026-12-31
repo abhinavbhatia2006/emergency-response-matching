@@ -79,11 +79,20 @@ export function Options({ options }: { options: Record<string, string> }) {
 }
 
 export function Login({ done, notice }: { done: (user: User) => void; notice: string }) {
-  const { submit, busy, alert } = useSubmit()
+  const { submit, busy, alert, run } = useSubmit()
+  const [recovery, setRecovery] = useState(false)
+  const [email, setEmail] = useState(false)
+  const [requested, setRequested] = useState(false)
+  const login = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (recovery)
+      void api<boolean>('mail')
+        .then(setEmail)
+        .catch(() => setEmail(false))
+  }, [recovery])
   const [role, setRole] = useState('')
   const [show, setShow] = useState(false)
   const [registered, setRegistered] = useState(false)
-  const [recovery, setRecovery] = useState(false)
   const [recovered, setRecovered] = useState(false)
   if (recovery)
     return (
@@ -98,11 +107,38 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
             })}
           >
             <h1>Reset password</h1>
-            <p>Enter your saved password recovery key or a 15-minute code from your operations lead.</p>
+            <p>
+              Enter your recovery key or a 15-minute code from your operations lead
+              {email ? ' or verified email' : ''}.
+            </p>
             <label>
               Username
-              <input name="login" autoComplete="username" required />
+              <input
+                ref={login}
+                name="login"
+                autoComplete="username"
+                required
+                onChange={() => setRequested(false)}
+              />
             </label>
+            {email &&
+              (requested ? (
+                <p role="status">If you have a verified email, check your inbox for a 15-minute code.</p>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (login.current?.reportValidity())
+                      void run(async () => {
+                        await api('forgot', { login: login.current?.value })
+                        setRequested(true)
+                      })
+                  }}
+                >
+                  Request email code
+                </button>
+              ))}
             <label>
               Recovery code
               <input name="code" autoComplete="one-time-code" required />
