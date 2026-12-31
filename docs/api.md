@@ -164,3 +164,9 @@ A requester can opt into two to four independently reviewed deliveries of divisi
 Staff may add a routes array to direct intake or a request approval. Each entry has supplyId and minutes. Accept up to eight distinct active, in-radius supplies of the same item, with a travel estimate between one and 1440 minutes. These values must be verified independently by dispatch. Requester forms cannot specify routes. Staff estimates appear in the internal audit trail. There is no remote traffic service.
 
 For 30 minutes, eligible whole sources with an estimate rank before unverified routes, ordered by ascending minutes, distance and ID. In a combined pickup, capacity remains the first sorting criterion. Expired travel estimates have no effect. Always confirm route conditions before dispatch.
+
+## Delivery operations
+
+Staff can read `GET /api/operations/deliveries` for aggregate ready, parked and retryable counts for MAIL and PUSH. These counts exclude expired messages and contain no recipient data. A parked job can also appear in the retryable count.
+
+An administrator can POST `{"reason":"Provider restored"}` to `/api/team/deliveries/MAIL/retry` or `/api/team/deliveries/PUSH/retry`. Supply a nonblank reason of at most 160 characters. The response is the number of jobs restarted, from 0 to 50. Each call selects a new batch. Refresh status before sending another call. A job retains its original expiry and can be restarted once. This operation does not confirm external delivery.

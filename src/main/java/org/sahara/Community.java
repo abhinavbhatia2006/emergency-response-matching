@@ -129,6 +129,7 @@ class Community {
         if (input.body() instanceof Offer offer) offer.checkCutoff();
         if (db.queryForObject("SELECT count(*) FROM submissions WHERE owner=? AND decision='PENDING'",
                 Long.class,owner)>=20) throw new Failure(429,"Wait for review of existing submissions.");
+        Accounts.limit(db,"submission:"+owner,30);
         long id = db.queryForObject("""
             INSERT INTO submissions(owner,command_key,kind,body,contact,protected_contact,delivery_group)
             VALUES(?,?,?,?::jsonb,?,true,?) RETURNING id

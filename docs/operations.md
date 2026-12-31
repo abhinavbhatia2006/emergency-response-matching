@@ -110,13 +110,7 @@ Leave SAHARA_SMTP_HOST empty to disable outbound mail. For authenticated SMTP, s
 
 The queue stores encrypted codes, and verified addresses are encrypted separately. Status emails contain no case details. Verification and reset jobs expire after 15 minutes, updates after one day. Delivery uses two concurrent slots per replica and two-minute leases. A crash after SMTP acceptance can produce a duplicate. An in-flight message may still arrive after opting out. SMTP acceptance does not establish inbox delivery.
 
-Review sahara_mail_delivery_total by result, sahara_mail_ready and sahara_mail_parked. Failed deliveries retry after 10, 20, 40 and 80 seconds. After five attempts the item parks until expiry. Check the provider, credentials, certificate chain and egress first. Inspect only metadata and retry an individual still-relevant job with a bound id after fixing the fault.
-
-```sql
-SELECT id,purpose,attempts,expires_at FROM mail_queue WHERE parked ORDER BY expires_at LIMIT 50;
-UPDATE mail_queue SET attempts=0,parked=false,due_at=now()
-WHERE id=$1 AND parked AND expires_at>now();
-```
+Review sahara_mail_delivery_total by result, sahara_mail_ready and sahara_mail_parked. Failed deliveries retry after 10, 20, 40 and 80 seconds. After five failures the item stops. Check the provider, credentials, certificate chain and egress before using the administrator retry control in Reports.
 
 Leave mail disabled during restore drills. Before resuming a restored writer, purge stale mail jobs, pending verification challenges, restored sessions, password recovery codes and reset keys. Review second-factor enrollment, previously consumed backups and password changes since the snapshot. Reconcile account suspensions before restoring public access.
 
@@ -177,3 +171,11 @@ Stop older writers, back up and apply V12, then refresh grants. Check review per
 ## Upgrade to 1.13
 
 Back up the writer. Apply V13 in a maintenance window sized for the active queue. It backfills the priority on every pending job and builds the index for the three matching lanes. Reapply grants and run `deploy/checks.sql`. The database keeps priorities synchronized for inserts and changes from both application versions. A code rollback to 1.12 can retain the migration. Confirm dispatchers understand the difference between switching suppliers atomically and releasing stock to rejoin the queue. Never switch sources after collection.
+
+## Upgrade to 1.14 and notification recovery
+
+Drain and stop older delivery processes before applying V14. Reapply grants and upgrade every delivery worker before retrying any messages. Each worker claims a job with a new lease ID. A late response cannot acknowledge another attempt. External services can still receive duplicate sends if a process fails after submission. If rolling back code, stop delivery first and reconcile active leases before restarting.
+
+Reports shows unexpired email and push jobs that are due, stopped or eligible for another attempt. Verify provider health and consent before retrying. Administrators can restart up to 50 stopped jobs per channel, earliest deadline first. Record an operational reason without addresses, tokens or case details. Each job can be restarted only once, for up to five more attempts within its original lifetime. Monitor `sahara_push_parked`, `sahara_mail_parked` and delivery counters by result, including stale and worker_error. Investigate persistent failures with the operator. Let old codes expire. Never reset counters by hand.
+
+Each account can submit 30 new community records per minute, including individual deliveries and withdrawn records. The 20 pending review limit still applies. Exact retries of committed records do not consume this allowance. Keep source-level limits and body size controls at the gateway.

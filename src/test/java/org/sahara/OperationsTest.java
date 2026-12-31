@@ -308,8 +308,9 @@ class OperationsTest {
         assertEquals(200,call("register",signup,true).statusCode());
         var auth=call("session",signup.replace(",\"role\":\"REQUESTER\"",""),true);
         cookie=auth.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
-        for (var path:List.of("requests","supplies","team","summary","events","coverage","review","mine/supplies/pickups"))
+        for (var path:List.of("requests","supplies","team","summary","events","coverage","review","operations/deliveries","mine/supplies/pickups"))
             assertEquals(403,call(path,null,false).statusCode(),path);
+        assertEquals(403,call("team/deliveries/MAIL/retry","{}",true).statusCode());
         assertEquals(403,call("mine/supplies","{}",true).statusCode());
         assertEquals(200,call("mine",null,false).statusCode());
         String request = """
@@ -1049,5 +1050,78 @@ class OperationsTest {
         var dispatched=change(after,Action.DISPATCH);
         assertEquals(409,call(path,swap.replace(":1,",":"+dispatched.version()+","),true).statusCode());
         assertEquals(State.DISPATCHED,records.job(job.id(),false).state());
+    }
+
+
+    @Test
+    void latePushResponsesCannotInvalidateAnotherWorkersLease() throws Exception {
+        signIn();
+        String body="{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/lease-test\"}";
+        assertEquals(200,call("account/push",body,true).statusCode());
+        db.update("INSERT INTO push_queue(device_id) SELECT id FROM push_devices");
+        var late=push.lease();
+        db.update("UPDATE push_queue SET due_at=now()");
+        var owner=push.lease();
+        push.complete(late,410);
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM push_devices",Integer.class));
+        push.complete(owner,202);
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM push_queue",Integer.class));
+        push.complete(owner,410);
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM push_devices",Integer.class));
+    }
+
+    @Test
+    void deliveryRecoveryIsBoundedAuditedAndCannotReplayExpiredJobs() throws Exception {
+        startEmail();
+        db.update("UPDATE mail_queue SET attempts=5,parked=true");
+        db.update("""
+            INSERT INTO mail_queue(login,purpose,expires_at,parked,attempts)
+            SELECT 'admin','UPDATE',now()+interval '1 hour',true,5 FROM generate_series(1,54)
+            """);
+        db.update("INSERT INTO mail_queue(login,purpose,expires_at,parked,attempts) VALUES('admin','UPDATE',now(),true,5)");
+        var response=call("operations/deliveries",null,false);
+        assertEquals(200,response.statusCode());
+        assertFalse(response.body().contains("admin"));
+        assertTrue(response.body().contains("\"retryable\":55"));
+        String path="team/deliveries/MAIL/retry";
+        assertEquals(400,call(path,"{}",true).statusCode());
+        String reason="{\"reason\":\"Provider restored\"}";
+        assertEquals("50",call(path,reason,true).body());
+        assertEquals("5",call(path,reason,true).body());
+        db.update("UPDATE mail_queue SET attempts=5,parked=true");
+        assertEquals("0",call(path,reason,true).body());
+        assertEquals(2,db.queryForObject("SELECT count(*) FROM events WHERE action='DELIVERY_RETRIED'",Integer.class));
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM mail_queue WHERE parked AND expires_at<=now()",Integer.class));
+    }
+
+    @Test
+    void pushRetryNeverReusesAnEarlierLease() throws Exception {
+        signIn();
+        String body="{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/replay-test\"}";
+        assertEquals(200,call("account/push",body,true).statusCode());
+        db.update("INSERT INTO push_queue(device_id) SELECT id FROM push_devices");
+        var original=push.lease();
+        db.update("UPDATE push_queue SET attempts=5,due_at=now()-interval '1 minute'");
+        assertEquals("1",call("team/deliveries/PUSH/retry","{\"reason\":\"Provider recovered\"}",true).body());
+        var fresh=push.lease();
+        push.complete(original,200);
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM push_queue",Integer.class));
+        push.complete(fresh,202);
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM push_queue",Integer.class));
+    }
+
+    @Test
+    void submissionBudgetCountsNewWorkAcrossWithdrawalsButAllowsReplays() {
+        var form=new Community.Submission<>(new Intake(Item.MEAL,"Meals",BASE,1,10,Priority.NORMAL),"Desk");
+        UUID key=UUID.randomUUID();
+        var first=community.request(()->ADMIN,key,form);
+        for (int i=1;i<30;i++) {
+            var copy=community.request(()->ADMIN,UUID.randomUUID(),form);
+            community.withdraw(()->ADMIN,copy.id());
+        }
+        assertEquals(first,community.request(()->ADMIN,key,form));
+        assertEquals(429,assertThrows(Failure.class,()->community.request(()->ADMIN,UUID.randomUUID(),form)).status);
+        db.update("UPDATE login_limits SET reset_at=now()");
+        assertNotNull(community.request(()->ADMIN,UUID.randomUUID(),form));
     }
 }
