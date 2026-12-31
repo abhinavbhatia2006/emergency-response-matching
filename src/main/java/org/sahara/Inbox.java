@@ -36,6 +36,11 @@ class Inbox {
                 SELECT owner,id,? FROM submissions
                 WHERE id=? OR request_id=? OR supply_id=ANY(?::bigint[])
                 RETURNING login
+            ), notices AS (
+                INSERT INTO push_queue(device_id)
+                SELECT DISTINCT d.id FROM added JOIN sessions s USING(login)
+                JOIN push_devices d ON d.session_digest=s.digest
+                WHERE s.expires_at>now()
             )
             INSERT INTO mail_queue(login,purpose,expires_at)
             SELECT DISTINCT m.login,'UPDATE',now()+interval '1 day'

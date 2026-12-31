@@ -26,6 +26,15 @@ test('dispatch a new request across desktop and mobile layouts', { timeout: 9000
   await page.goto(origin)
   await field('login').waitFor()
   await shot('login')
+  // Exercise the real service worker without requesting permission or contacting a push provider.
+  const script = await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/alerts.js')
+    const registration = await navigator.serviceWorker.ready
+    const url = registration.active?.scriptURL
+    await registration.unregister()
+    return url
+  })
+  assert.equal(script, origin + '/alerts.js')
   await field('login').fill('admin')
   await field('password').fill(password)
   await button('Sign in').click()

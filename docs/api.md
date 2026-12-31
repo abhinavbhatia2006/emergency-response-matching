@@ -148,3 +148,7 @@ GET /api/account/email returns available, verified, pending and alerts. Use the 
 | /api/account/email/confirm | code | Verify once within 15 minutes. Disable alerts until explicitly enabled. |
 | /api/account/email/alerts | alerts (boolean) | Enable or disable generic status emails for the verified address. |
 | /api/account/email/remove | password | Remove the address, outstanding recovery code and queued messages. |
+
+### Background notifications
+
+GET /api/account/push returns the installation public key (null when disabled) and whether this session has a registered device. After a user gesture and browser permission, subscribe through the /alerts.js service worker with this applicationServerKey. POST /api/account/push with the subscription endpoint to replace this session's device. DELETE /api/account/push removes it. Browser notifications carry no case information. Fetch the authenticated inbox for details.
