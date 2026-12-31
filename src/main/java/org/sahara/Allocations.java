@@ -14,8 +14,10 @@ class Allocations {
 
     private final JdbcTemplate db;
     private final Records records;
+    private final Inbox inbox;
 
-    Allocations(JdbcTemplate db,Records records) {
+    Allocations(JdbcTemplate db,Records records, Inbox inbox) {
+        this.inbox=inbox;
         this.db=db;
         this.records=records;
     }
@@ -52,7 +54,9 @@ class Allocations {
         if (sites.isEmpty()) return false;
         int remaining=db.queryForObject("SELECT quantity FROM requests WHERE id=?",Integer.class,id);
         if (sites.stream().mapToInt(Candidate::units).sum()<remaining) return false;
+        var selected=new ArrayList<Long>();
         for (var site:sites) {
+            selected.add(site.id());
             int units=Math.min(remaining,site.units());
             db.update("UPDATE supplies SET reserved=reserved+?,version=version+1 WHERE id=?",units,site.id());
             db.update("INSERT INTO allocations(request_id,supply_id,quantity,distance_m) VALUES(?,?,?,?)",
@@ -66,6 +70,7 @@ class Allocations {
             UPDATE requests SET state='RESERVED',supply_id=?,distance_m=?,updated_at=now(),version=version+1
             WHERE id=?
             """,first.id(),first.metres(),id);
+        inbox.publish("RESERVED",null,id,selected);
         return true;
     }
 

@@ -23,3 +23,15 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: Check service reachability and the authenticated scrape.
+      - alert: SaharaMailParked
+        expr: max(sahara_mail_parked) > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: Check mail transport and retry unexpired deliveries after fixing the fault.
+      - alert: SaharaMailBacklog
+        expr: max(sahara_mail_ready) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Check delivery throughput, SMTP credentials and network access.

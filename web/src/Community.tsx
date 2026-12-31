@@ -1,3 +1,4 @@
+import { Updates } from './Updates'
 import { Protection } from './Protection'
 import { useEffect, useState } from 'react'
 import { Brand, Icon } from './Icons'
@@ -203,10 +204,12 @@ export function Board({ mode, cycle = 0 }: { mode: 'review' | 'mine' | 'pickups'
     }
     void load()
     const timer = setInterval(load, 10000)
+    window.addEventListener('submission-updated', load)
     document.addEventListener('visibilitychange', load)
     return () => {
       live = false
       clearInterval(timer)
+      window.removeEventListener('submission-updated', load)
       document.removeEventListener('visibilitychange', load)
     }
   }, [mode, cycle, pages, update])
@@ -331,6 +334,7 @@ export function Portal({ user, leave }: { user: User; leave: (notice?: string) =
         </p>
         <div className="actions portal-nav">
           <Protection />
+          <Updates />
           {provider && (
             <>
               <button aria-pressed={mode === 'mine'} onClick={() => setMode('mine')}>

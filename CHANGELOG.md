@@ -1,5 +1,10 @@
 # Release history
 
+## 1.5.0
+
+- Add private submission updates, session-bound live refresh and optional desktop alerts.
+- Add verified recovery email and opt-in notifications with an encrypted, retryable delivery queue.
+
 ## 1.4.0
 
 - Encrypt callback details, require a stable deployment key, add optional authenticator login and single-use recovery codes.

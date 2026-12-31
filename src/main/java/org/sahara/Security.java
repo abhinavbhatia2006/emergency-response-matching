@@ -49,9 +49,10 @@ class Security {
                 "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")))
             .exceptionHandling(c -> c.authenticationEntryPoint((req,res,e) -> res.setStatus(401)))
             .authorizeHttpRequests(c -> c
-                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/session", "/api/register","/api/recover").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/session", "/api/register","/api/recover","/api/forgot").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/mail").permitAll()
                 .requestMatchers("/api/team/**", "/actuator/prometheus").hasRole("ADMIN")
                 .requestMatchers("/api/session", "/api/password", "/api/maps", "/api/account/**").authenticated()
                 .requestMatchers("/api/mine/requests/**").hasRole("REQUESTER")

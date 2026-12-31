@@ -1,3 +1,4 @@
+import { Email } from './Email'
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import { Modal, useSubmit } from './Forms'
@@ -134,6 +135,7 @@ function Settings() {
                     : 'Set up authenticator'}
               </button>
             </form>
+            <Email />
           </>
         )
       )}

@@ -33,9 +33,11 @@ class Community {
     private final ObjectMapper json;
     private final Operations ops;
     private final Records records;
+    private final Inbox inbox;
     private final PrivateData privacy;
 
-    Community(JdbcTemplate db, ObjectMapper json, Operations ops, Records records, PrivateData privacy) {
+    Community(JdbcTemplate db, ObjectMapper json, Operations ops, Records records, PrivateData privacy, Inbox inbox) {
+        this.inbox=inbox;
         this.privacy=privacy;
         this.db = db;
         this.json = json;
@@ -139,6 +141,7 @@ class Community {
         db.update("""
             UPDATE submissions SET decision=?,decided_by=?,decided_at=now(),note=?,request_id=?,supply_id=? WHERE id=?
             """,result,p.getName(),input.note().strip(),request,supply,id);
+        inbox.publish(result,id,null,List.of());
         records.event(p.getName(),result,request,supply,"Review #"+id);
     }
 
