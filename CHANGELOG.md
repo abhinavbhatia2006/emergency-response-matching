@@ -1,5 +1,10 @@
 # Release history
 
+## 1.11.0
+
+- Allow divisible requests to be submitted as separately tracked deliveries with explicit consent.
+- Rank eligible sources using short-lived travel estimates verified by staff.
+
 ## 1.10.0
 
 - Add session-bound Web Push, delivery retries and stale subscription cleanup.

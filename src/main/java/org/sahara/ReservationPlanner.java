@@ -19,18 +19,21 @@ class ReservationPlanner {
     }
 
     // A whole pickup takes precedence. For bundles, descending capacity minimizes
-    // the number of stops. Among equally large lots prefer the nearer one.
-    private List<Candidate> candidates(long id,boolean split) {
-        String order = split ? " AND r.item NOT IN ('BED_NIGHT','PASSENGER_SEAT') ORDER BY units DESC,metres,s.id LIMIT 4"
-                             : " AND s.total-s.reserved-s.delivered>=r.quantity ORDER BY metres,s.id LIMIT 1";
+    // the number of stops. Fresh estimates break capacity ties before distance.
+    private List<Candidate> candidates(long id,boolean split,boolean routed) {
+        String routes=routed ? "LEFT JOIN request_routes t ON t.request_id=r.id AND t.supply_id=s.id AND t.valid_until>now()" : "";
+        String preference=routed ? "t.minutes NULLS LAST," : "";
+        String order = split ? " AND r.item NOT IN ('BED_NIGHT','PASSENGER_SEAT') ORDER BY units DESC," + preference + "metres,s.id LIMIT 4"
+                             : " AND s.total-s.reserved-s.delivered>=r.quantity ORDER BY " + preference + "metres,s.id LIMIT 1";
         return db.query("""
             SELECT s.id,s.total-s.reserved-s.delivered AS units,s.position <-> r.position AS metres,r.quantity
             FROM requests r JOIN supplies s ON s.item=r.item
+            %s
             WHERE r.id=? AND s.active AND s.total>s.reserved+s.delivered
               AND (s.expires_at IS NULL OR s.expires_at>clock_timestamp())
               AND ST_DWithin(s.position,r.position,r.radius_km*1000,false)
               AND NOT EXISTS (SELECT FROM exclusions x WHERE x.request_id=r.id AND x.supply_id=s.id)
-            """+order+" FOR UPDATE OF s SKIP LOCKED",
+            """.formatted(routes)+order+" FOR UPDATE OF s SKIP LOCKED",
             (r,i)->new Candidate(r.getLong(1),r.getInt(2),r.getDouble(3),r.getInt(4)),id);
     }
 
@@ -49,9 +52,9 @@ class ReservationPlanner {
 
     // Caller holds the request lock and a savepoint. Keep the write cost bounded
     // across one to four locked lots and verify that every allocation was posted.
-    boolean reserve(long id) {
-        var sites=candidates(id,false);
-        var picks=plan(sites.isEmpty()?candidates(id,true):sites);
+    boolean reserve(long id,boolean routed) {
+        var sites=candidates(id,false,routed);
+        var picks=plan(sites.isEmpty()?candidates(id,true,routed):sites);
         if (picks.isEmpty()) return false;
         var first=picks.getFirst();
         var ids=picks.stream().map(Pickup::id).toList();

@@ -65,7 +65,7 @@ class OperationsTest {
         assertEquals("sahara_test",db.queryForObject("SELECT current_database()",String.class));
         mail.codes.clear();
         mail.fail=false;
-        db.execute("TRUNCATE push_devices, push_queue, inbox, mail_settings, mail_queue, authenticators, reset_keys, allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+        db.execute("TRUNCATE request_routes, push_devices, push_queue, inbox, mail_settings, mail_queue, authenticators, reset_keys, allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
     }
 
     Job request(int quantity, Priority priority) {
@@ -930,5 +930,81 @@ class OperationsTest {
         assertTrue(verifier.verify(decoder.decode(jwt[2])));
         assertEquals("https://updates.push.services.mozilla.com",new tools.jackson.databind.ObjectMapper()
             .readTree(decoder.decode(jwt[1])).get("aud").asString());
+    }
+
+
+    @Test
+    void independentDeliveriesPreserveTotalsRetryAndRequireConsent() throws Exception {
+        String user="deliveries";
+        db.update("DELETE FROM operators WHERE login=?",user);
+        String login="{\"login\":\"deliveries\",\"password\":\"test-password-3928\"";
+        assertEquals(200,call("register",login+",\"role\":\"REQUESTER\"}",true).statusCode());
+        cookie=call("session",login+"}",true).headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+        String payload="""
+            {"body":{"item":"MEAL","quantity":7,"radiusKm":10,"priority":"NORMAL","label":"Meals",
+                     "location":{"site":"A","lat":28.6,"lon":77.2}},"contact":"private"}
+            """;
+        String path="mine/requests/deliveries?count=3";
+        assertEquals(400,call(path,payload.replace("MEAL","BED_NIGHT"),true).statusCode());
+        assertEquals(400,call(path,payload.replace("MEAL","PASSENGER_SEAT"),true).statusCode());
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
+            .header("Cookie",cookie).header("X-Sahara","1").header("Content-Type","application/json")
+            .header("Idempotency-Key",UUID.randomUUID().toString()).POST(HttpRequest.BodyPublishers.ofString(payload)).build();
+        var response=client.send(req,HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode());
+        assertEquals(response.body(),client.send(req,HttpResponse.BodyHandlers.ofString()).body());
+        var cards=community.mine(()->user,Long.MAX_VALUE);
+        assertEquals(3,cards.size());
+        for (var card:cards) community.review(()->ADMIN,card.id(),new Community.Decision(true,"Ready"));
+        assertEquals(7,db.queryForObject("SELECT sum(quantity) FROM requests",Integer.class));
+        stock(77.2,3);
+        for (int i=0;i<3;i++) matcher.one();
+        assertEquals(1,records.summary().reserved());
+        assertEquals(2,records.summary().waiting());
+    }
+
+    @Test
+    void trustedTravelTimesRankEligibleInventoryAndExpire() throws Exception {
+        var near=stock(77.2,10);
+        var fast=stock(77.25,10);
+        var far=stock(80,10);
+        signIn();
+        String body="""
+            {"item":"MEAL","quantity":1,"radiusKm":10,"priority":"NORMAL","label":"Meals",
+             "location":{"site":"A","lat":28.6,"lon":77.2},
+             "routes":[{"supplyId":%d,"minutes":24},{"supplyId":%d,"minutes":7}]}
+            """;
+        assertEquals(400,call("requests",body.formatted(near.id(),far.id()),true).statusCode());
+        assertEquals(0,records.summary().waiting());
+        assertEquals(200,call("requests",body.formatted(near.id(),fast.id()),true).statusCode());
+        matcher.one();
+        assertEquals(1,records.supply(fast.id()).reserved());
+        assertEquals(200,call("requests",body.formatted(near.id(),fast.id()),true).statusCode());
+        db.update("UPDATE request_routes SET valid_until=now()");
+        matcher.one();
+        assertEquals(1,records.supply(near.id()).reserved());
+    }
+
+
+    @Test
+    void independentSubmissionsRollBackWhenPendingLimitIsReached() {
+        db.update("INSERT INTO operators VALUES('pendinglimit','unused','REQUESTER') ON CONFLICT DO NOTHING");
+        var body=new Community.Submission<>(new Intake(Item.MEAL,"Bundle",BASE,7,15,Priority.HIGH),"private");
+        for (int i=0;i<19;i++) community.request(()->"pendinglimit",UUID.randomUUID(),body);
+        Failure failure=assertThrows(Failure.class,()->community.deliveries(()->"pendinglimit",UUID.randomUUID(),3,body));
+        assertEquals(429,failure.status);
+        assertEquals(19,community.mine(()->"pendinglimit",Long.MAX_VALUE).size());
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM submissions WHERE delivery_group IS NOT NULL",Integer.class));
+    }
+
+    @Test
+    void deliverySizingConservesEveryUnit() {
+        for(int count=2;count<=4;count++) for(int total=count;total<=10000;total+=13) {
+            var parts=DeliveryPlan.divide(new Intake(Item.MEAL,"Check",BASE,total,10,Priority.HIGH),count);
+            assertEquals(total,parts.stream().mapToInt(Intake::quantity).sum());
+            assertEquals(count,parts.size());
+            assertTrue(parts.getLast().quantity()>0);
+            assertTrue(parts.getFirst().quantity()-parts.getLast().quantity()<=1);
+        }
     }
 }

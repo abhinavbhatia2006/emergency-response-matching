@@ -17,7 +17,10 @@ import tools.jackson.databind.ObjectMapper;
 class Community {
     record Submission<T extends Form>(@NotNull @Valid T body, @NotBlank @Size(max=100) String contact) {}
     record Receipt(long id) {}
-    record Decision(@NotNull Boolean approve, @NotBlank @Size(max=200) String note) {}
+    record Decision(@NotNull Boolean approve, @NotBlank @Size(max=200) String note,
+                    @Size(max=8) List<@NotNull @Valid Route> routes) {
+        Decision(Boolean approve,String note) { this(approve,note,null); }
+    }
     record Card(long id, String kind, String owner, String contact, Object body, String decision,
                 String note, Instant createdAt, Long requestId, Long supplyId, String state,
                 Long version, Integer total, Integer reserved, Integer delivered, Boolean active) {}
@@ -84,6 +87,20 @@ class Community {
         return submit(p.getName(),key,"REQUEST",input);
     }
 
+    @PostMapping("/mine/requests/deliveries")
+    @Transactional
+    List<Receipt> deliveries(Principal p,@RequestHeader("Idempotency-Key") UUID key,
+                             @RequestParam @Min(2) @Max(4) int count,
+                             @Valid @RequestBody Submission<Intake> input) {
+        var orders=DeliveryPlan.divide(input.body(),count);
+        var receipts=new ArrayList<Receipt>();
+        for (int i=0;i<orders.size();i++) {
+            UUID partKey=i==0?key:DeliveryPlan.memberKey(key,i);
+            receipts.add(submit(p.getName(),partKey,"REQUEST",new Submission<>(orders.get(i),input.contact()),key));
+        }
+        return receipts;
+    }
+
     @PostMapping("/mine/supplies")
     @Transactional
     Receipt offer(Principal p,@RequestHeader("Idempotency-Key") UUID key,
@@ -92,23 +109,30 @@ class Community {
     }
 
     private Receipt submit(String owner, UUID key, String kind, Submission<?> input) {
-        db.queryForObject("SELECT login FROM operators WHERE login=? FOR UPDATE", String.class,owner);
+        return submit(owner,key,kind,input,null);
+    }
+
+    private Receipt submit(String owner,UUID key,String kind,Submission<?> input,UUID group) {
+        if (input.body() instanceof Intake intake && intake.routes()!=null)
+            throw new Failure(400,"Only dispatch staff can enter travel estimates.");
+        if (db.queryForList("SELECT login FROM operators WHERE login=? AND enabled FOR UPDATE",
+                String.class,owner).isEmpty()) throw Failure.conflict();
         String payload = json.writeValueAsString(input.body());
         var prior = db.query("""
-            SELECT id,owner,command_key,contact,protected_contact,body=?::jsonb AND kind=? AS same FROM submissions
+            SELECT id,owner,command_key,contact,protected_contact,body=?::jsonb AND kind=? AND delivery_group IS NOT DISTINCT FROM ?::uuid AS same FROM submissions
             WHERE owner=? AND command_key=?
             """, (r,i)->{
                 if (!r.getBoolean("same") || !privacy.contact(r).equals(input.contact().strip())) throw Failure.conflict();
                 return new Receipt(r.getLong(1));
-            },payload,kind,owner,key);
+            },payload,kind,group,owner,key);
         if (!prior.isEmpty()) return prior.getFirst();
         if (input.body() instanceof Offer offer) offer.checkCutoff();
         if (db.queryForObject("SELECT count(*) FROM submissions WHERE owner=? AND decision='PENDING'",
                 Long.class,owner)>=20) throw new Failure(429,"Wait for review of existing submissions.");
         long id = db.queryForObject("""
-            INSERT INTO submissions(owner,command_key,kind,body,contact,protected_contact)
-            VALUES(?,?,?,?::jsonb,?,true) RETURNING id
-            """,Long.class,owner,key,kind,payload,privacy.seal(owner+":"+key,input.contact().strip()));
+            INSERT INTO submissions(owner,command_key,kind,body,contact,protected_contact,delivery_group)
+            VALUES(?,?,?,?::jsonb,?,true,?) RETURNING id
+            """,Long.class,owner,key,kind,payload,privacy.seal(owner+":"+key,input.contact().strip()),group);
         records.event(owner,"SUBMITTED",null,null,"Review #"+id);
         return new Receipt(id);
     }
@@ -132,10 +156,14 @@ class Community {
             .stream().findFirst().orElseThrow(Failure::missing);
         if (!card.decision().equals("PENDING")) throw Failure.conflict();
         Long request = null, supply = null;
+        if (input.routes()!=null && (!input.approve() || !(card.body() instanceof Intake)))
+            throw new Failure(400,"Travel estimates require an approved request.");
         if (input.approve()) {
             if (!db.queryForObject("SELECT enabled FROM operators WHERE login=? FOR SHARE",
                     Boolean.class,card.owner())) throw new Failure(409,"This account is suspended.");
-            if (card.body() instanceof Intake intake) request = ops.intake(p.getName(),UUID.randomUUID(),intake).id();
+            if (card.body() instanceof Intake intake) request = ops.intake(p.getName(),UUID.randomUUID(),
+                new Intake(intake.item(),intake.label(),intake.location(),intake.quantity(),
+                    intake.radiusKm(),intake.priority(),input.routes())).id();
             else supply = ops.offer(p.getName(),UUID.randomUUID(),(Offer)card.body()).id();
         }
         String result = input.approve()?"APPROVED":"DECLINED";

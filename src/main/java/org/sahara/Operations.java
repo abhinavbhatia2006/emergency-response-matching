@@ -14,10 +14,12 @@ class Operations {
     private final JdbcTemplate db;
     private final Records records;
     private final Inbox inbox;
+    private final TravelEstimates estimates;
     private final ObjectMapper json;
     private final Allocations allocations;
 
-    Operations(JdbcTemplate db, Records records, ObjectMapper json, Allocations allocations, Inbox inbox) {
+    Operations(JdbcTemplate db, Records records, ObjectMapper json, Allocations allocations, Inbox inbox, TravelEstimates estimates) {
+        this.estimates=estimates;
         this.inbox=inbox;
         this.allocations=allocations;
         this.db = db;
@@ -51,6 +53,7 @@ class Operations {
                 p.lon(), p.lat(), input.quantity(), input.radiusKm(), input.priority().name());
             db.update("INSERT INTO match_queue(request_id) VALUES(?)", created);
             records.event(actor, "REQUESTED", created, null, input.label().strip());
+            estimates.record(actor,created,input.routes());
             return created;
         });
         return records.job(id, false);

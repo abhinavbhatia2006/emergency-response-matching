@@ -153,3 +153,7 @@ Apply V11 and refresh grants. Leave PUSH_CONTACT empty to disable outbound Web P
 The browser needs HTTPS, a supported push service and permission from the user. The service worker displays a generic reminder and stores no case data. The provider sees delivery metadata and the configured operator contact. Enabling notifications registers this browser until the session ends. Revocation removes queued sends. A notification already accepted can arrive up to five minutes later. Verify the feature on the intended browsers using a test account.
 
 Monitor sahara_push_delivery_total by result. Accepted indicates provider acceptance only. A gone or missing subscription is retired. Other failures retry up to five attempts. Jobs expire after an hour. Check provider availability and re-enroll when necessary. Critical overdue urgent requests use the separate SaharaUrgentWaiting alert. Route it to staffed dispatch and test escalation separately. Browser and email delivery are best effort.
+
+## Upgrade to 1.11
+
+Stop older writers, back up and apply V12, then refresh grants. Check review permissions and run a synthetic split request before enabling intake. A requester must consent to separate deliveries. Each gets a separate operational reference and may reach a different outcome. Do not record an incomplete physical handoff as delivered. For travel estimates, confirm that dispatchers can independently verify the route before entering it.

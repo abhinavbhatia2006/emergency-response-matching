@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Brand, Icon } from './Icons'
 import { api, message } from './api'
 import { age, code, items, priorities, type User, type RequestRow, type Supply } from './domain'
-import { AccountForm, Modal, Intake, StockForm, useSubmit } from './Forms'
+import { AccountForm, Modal, Intake, StockForm, useSubmit, TravelFields, routeValues } from './Forms'
 import { Badge } from './Details'
 
 type Card = {
@@ -141,7 +141,11 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
             <form
               onSubmit={submit(async (d) => {
                 if (review)
-                  await api('review/' + card.id, { approve: action === 'Approve', note: d.note })
+                  await api('review/' + card.id, {
+                    approve: action === 'Approve',
+                    note: d.note,
+                    routes: routeValues(d),
+                  })
                 else if (requestId)
                   await api('mine/requests/' + requestId + '/cancel', {
                     version: card.version,
@@ -159,6 +163,7 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
                   ? 'Verify the contact, location and quantity first. Your note will be visible to the account holder.'
                   : 'This will close your submission.'}
               </p>
+              {review && action === 'Approve' && card.kind === 'REQUEST' && <TravelFields />}
               {(review || requestId) && (
                 <label>
                   {review ? 'Decision note' : 'Reason'}
