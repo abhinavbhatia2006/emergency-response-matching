@@ -170,3 +170,5 @@ For 30 minutes, eligible whole sources with an estimate rank before unverified r
 Staff can read `GET /api/operations/deliveries` for aggregate ready, parked and retryable counts for MAIL and PUSH. These counts exclude expired messages and contain no recipient data. A parked job can also appear in the retryable count.
 
 An administrator can POST `{"reason":"Provider restored"}` to `/api/team/deliveries/MAIL/retry` or `/api/team/deliveries/PUSH/retry`. Supply a nonblank reason of at most 160 characters. The response is the number of jobs restarted, from 0 to 50. Each call selects a new batch. Refresh status before sending another call. A job retains its original expiry and can be restarted once. This operation does not confirm external delivery.
+
+Transient database unavailability can return HTTP 503 with `Retry-After: 3`. Respect the delay and use bounded backoff with jitter. For a create operation reuse the same idempotency key and payload. Check the latest version or audit history before repeating any other write. An interrupted response leaves the outcome uncertain.

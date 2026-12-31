@@ -115,6 +115,12 @@ class Security {
             }
             try {
                 authenticate(request,response,chain);
+            } catch (org.springframework.dao.DataAccessResourceFailureException |
+                     org.springframework.dao.TransientDataAccessException unavailable) {
+                // Session and rate-limit lookups run before controller advice.
+                if (response.isCommitted()) throw unavailable;
+                response.setHeader("Retry-After","3");
+                response.setStatus(503);
             } finally {
                 if (bounded) authSlots.release();
             }
