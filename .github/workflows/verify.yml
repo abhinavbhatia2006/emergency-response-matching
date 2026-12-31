@@ -45,6 +45,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify image rollback and concurrent operator changes
+        run: python3 -B -m unittest discover -s scripts
       - name: Check release references
         run: |
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
@@ -66,17 +68,22 @@ jobs:
       - run: ./mvnw -B -ntp verify
       - name: Profile matching, nearby inventory and reporting on synthetic data
         run: docker exec -i ${{ job.services.postgres.id }} psql -X -U sahara -d sahara_test < scripts/query-profile.sql
-      - name: Render both deployment profiles and validate Prometheus rules
+      - name: Render deployment profiles and validate Prometheus rules
         run: |
           kubectl kustomize deploy/kubernetes > target/sahara.yaml
           kubectl kustomize deploy/isolated > target/sahara-isolated.yaml
+          kubectl kustomize deploy/elastic > target/sahara-elastic.yaml
           docker run --rm --network none --mount "type=bind,source=$PWD/deploy/alerts.yaml,target=/tmp/rules.yaml,readonly" \
             --entrypoint promtool prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996 \
             check rules /tmp/rules.yaml
+          docker run --rm --network none --mount "type=bind,source=$PWD/deploy/alerts.yaml,target=/rules/alerts.yaml,readonly" \
+            --mount "type=bind,source=$PWD/deploy/scaling-test.yaml,target=/rules/scaling-test.yaml,readonly" \
+            --workdir /rules --entrypoint promtool prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996 \
+            test rules scaling-test.yaml
       - name: Prepare release files
         run: |
           cd target
-          sha256sum sahara-*.jar sahara.yaml sahara-isolated.yaml > SHA256SUMS
+          sha256sum sahara-*.jar sahara.yaml sahara-isolated.yaml sahara-elastic.yaml > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sahara-service-${{ github.sha }}
@@ -84,6 +91,7 @@ jobs:
             target/sahara-*.jar
             target/sahara.yaml
             target/sahara-isolated.yaml
+            target/sahara-elastic.yaml
             target/SHA256SUMS
           if-no-files-found: error
   acceptance:

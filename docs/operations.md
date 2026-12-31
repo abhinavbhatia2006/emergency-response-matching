@@ -187,3 +187,30 @@ Readiness requires a writable connection outside recovery. Liveness stays indepe
 A provider or a separate cluster manager must fence the old writer and promote a standby. Sahara reconnects when a writable host becomes available. It never promotes a database itself. Confirm the failed node cannot take writes and verify database consistency. CI stops the disposable writer and checks liveness, readiness, a session request and recovery with the same application process. The physical promotion drill is separate. Test the real provider and measure recovery time before admitting public traffic.
 
 CI runs `scripts/query-profile.sql` only against an isolated sahara_test database. It explains representative priority selection, geographic filtering and demand aggregation after adding 50,000 requests and 20,000 lots. Data rolls back and sequences advance. Compare execution time, row estimates and buffer reads with staging data before changing indexes or introducing read replicas. Keep session, review and reservation reads on the writer.
+
+## Queue-based autoscaling
+
+Use the optional elastic profile for a dedicated installation with a private metrics pipeline. Keep the combined or fixed worker profile when the external metrics API is unavailable. Use one installation per namespace and a single cluster per Prometheus data source. Each scrape needs namespace, job and instance labels.
+
+1. Scrape every pod at least every 30 seconds and install [the alert and recording rules](../deploy/alerts.yaml). The recording rule takes the maximum fresh due count within each namespace. Multiple replicas observe the same queue. Missing or stale observations must stay absent. Watch telemetry age and alert on a missing scaling signal.
+2. Merge [the external rule](../deploy/adapter.example.yaml) into an existing [Prometheus Adapter](https://github.com/kubernetes-sigs/prometheus-adapter/blob/master/docs/externalmetrics.md) installation. Restrict access to external metrics. Confirm that `kubectl get --raw /apis/external.metrics.k8s.io/v1beta1/namespaces/sahara/sahara_pending_matches` returns one current value for this installation.
+3. Follow production rollout steps 1 through 5. Set the registry digest as in step 6 and substitute `deploy/elastic` for `deploy/kubernetes` in both apply commands. Verify both deployments and both HPAs. When switching from fixed worker replicas, preserve the minimum worker count during the handover.
+4. In staging, submit representative batches and watch the worker HPA, matching lag, pool waits, retries and writer load together. The initial target is 96 due jobs per worker pod with a floor of two and ceiling of eight. Scale up by at most two pods per minute and down by one after five minutes of stability. Tune on measured throughput. Deferred jobs waiting for inventory, quarantined requests and notification queues do not drive this metric.
+5. At maximum with one surge per group, budget 130 web and 54 worker connections plus headroom for terminating pods and database operations. Reduce the ceiling before applying on smaller writers. To return to fixed workers, establish a safe worker count, retire the worker HPA and apply the isolated profile. Confirm that queue lag returns to normal.
+
+CI validates the manifests with the Kubernetes API, forces independent HPA minimums, and exercises the recording rule with duplicate, stale and cross-namespace observations. The local test cluster has no external metrics provider. Verify end-to-end metric retrieval and autoscaling against the target provider.
+
+## Rolling out an image
+
+Use the image-only rollout helper for a healthy existing deployment after checking backward compatibility of the database, workers and API. Run one change at a time with a trusted kubeconfig and permission to get, watch and patch the named Deployment. Keep secret values in Secret references. Record and retain the current image digest. The helper requires an explicit context, namespace, workload and immutable replacement image.
+
+```sh
+python3 scripts/rollout.py --context "$CONTEXT" --namespace sahara --deployment sahara-worker --image "$IMAGE"
+python3 scripts/rollout.py --context "$CONTEXT" --namespace sahara --deployment sahara --image "$IMAGE"
+```
+
+In the combined profile only update sahara. The configured rolling strategy keeps all available pods and adds at most one surge pod per deployment. Observe the worker update and verify a synthetic match before updating the web tier. Stop if either command fails. Exit 0 means rollout completed, 2 means the candidate failed and the previous image rolled out again, and 1 means an operator must inspect state. A concurrent change to the deployment identity or pod template prevents automatic reversal. An image rollback does not undo migrations, roll back the other group, resolve a network partition or detect a functional regression that passes readiness. Verify version, error rates and queue age after every change. For incompatible upgrades use a maintenance window.
+
+## Sustained load verification
+
+On a disposable Compose stack only, start a second replica as in the acceptance job. Export its generated admin password privately. Use `python3 scripts/soak.py --disposable --port 8080 --peer 18083 --seconds 300`. Each wave authenticates, retries one offer concurrently, submits demand for twice the available stock, then reads every request on the second instance. Synthetic waiting requests accumulate between waves. Review per-wave submission latency, fill time and growth in queue lag. Run deploy/checks.sql before disposing of the database. Increase the duration and vary inventory, geographic density and traffic on a representative staging environment before defining capacity commitments.

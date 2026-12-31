@@ -45,6 +45,7 @@ k create secret generic sahara-config \
   --from-literal=ADMIN_PASSWORD="$ADMIN_PASSWORD"
 # Only the test image reference changes. The database is outside the cluster.
 k apply --dry-run=server -f target/sahara.yaml
+k apply --dry-run=server -f target/sahara-elastic.yaml
 sed "s|image: registry.example.invalid/sahara:.*|image: $image|" target/sahara-isolated.yaml | k apply -f -
 test "$(k get hpa sahara -o jsonpath='{.spec.scaleTargetRef.name}')" = sahara
 test "$(k get service sahara -o jsonpath='{.spec.selector.app\.kubernetes\.io/name}')" = sahara
@@ -99,3 +100,22 @@ ready 4
 k wait --for=condition=Ready pods -l app.kubernetes.io/name=sahara --timeout=180s
 k get pods,hpa,pdb
 k exec deployment/sahara -- wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q '"UP"'
+
+# Force a bad image on a healthy deployment. No registry or cluster credentials required.
+before=$(k get deployment sahara-worker -o jsonpath='{.metadata.generation}')
+bad="registry.example.invalid/sahara@sha256:$(printf '%064d' 0)"
+status=0
+python3 scripts/rollout.py --context "$context" --namespace sahara --deployment sahara-worker \
+  --image "$bad" --timeout 20 || status=$?
+test "$status" = 2
+after=$(k get deployment sahara-worker -o jsonpath='{.metadata.generation}')
+test "$after" -ge "$((before+2))"
+test "$(k get deployment sahara-worker -o jsonpath='{.spec.template.spec.containers[0].image}')" = "$image"
+k rollout status deployment/sahara-worker --timeout=360s
+# Kind has no production external metrics provider. Exercise the worker HPA floor separately.
+k apply -f deploy/elastic/worker-scaling.yaml
+test "$(k get hpa sahara-worker -o jsonpath='{.spec.scaleTargetRef.name}')" = sahara-worker
+k patch hpa sahara-worker --type=merge -p '{"spec":{"minReplicas":3}}'
+k wait --for="jsonpath={.status.readyReplicas}=3" deployment/sahara-worker --timeout=360s
+k rollout status deployment/sahara-worker --timeout=360s
+ready 4

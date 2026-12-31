@@ -1,0 +1,35 @@
+rule_files:
+  - alerts.yaml
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'sahara_queue_ready{namespace="city",job="sahara",instance="a"}'
+        values: '320x8'
+      - series: 'sahara_queue_ready{namespace="city",job="sahara",instance="b"}'
+        values: '310x8'
+      - series: 'sahara_queue_ready{namespace="city",job="sahara",instance="stale"}'
+        values: '900x8'
+      - series: 'sahara_telemetry_timestamp_seconds{namespace="city",job="sahara",instance="a"}'
+        values: '0 30 60 90 120 120 120 120 120'
+      - series: 'sahara_telemetry_timestamp_seconds{namespace="city",job="sahara",instance="b"}'
+        values: '0 30 60 90 120 120 120 120 120'
+      - series: 'sahara_telemetry_timestamp_seconds{namespace="city",job="sahara",instance="stale"}'
+        values: '0x8'
+      - series: 'sahara_queue_ready{namespace="county",job="sahara",instance="a"}'
+        values: '85x8'
+      - series: 'sahara_telemetry_timestamp_seconds{namespace="county",job="sahara",instance="a"}'
+        values: '0+30x8'
+    promql_expr_test:
+      - expr: sahara_pending_matches
+        eval_time: 2m
+        exp_samples:
+          - labels: 'sahara_pending_matches{namespace="city"}'
+            value: 320
+          - labels: 'sahara_pending_matches{namespace="county"}'
+            value: 85
+      - expr: sahara_pending_matches
+        eval_time: 4m
+        exp_samples:
+          - labels: 'sahara_pending_matches{namespace="county"}'
+            value: 85
