@@ -23,7 +23,7 @@ type Card = {
   delivered: number
   active: boolean
 }
-type Pickup = Pick<RequestRow, 'id' | 'supplyId' | 'item' | 'quantity' | 'state'>
+type Pickup = { pickupId: number } & Pick<RequestRow, 'id' | 'supplyId' | 'item' | 'quantity' | 'state'>
 const decisions = {
   PENDING: 'Awaiting review',
   DECLINED: 'Declined',
@@ -246,7 +246,7 @@ export function Board({ mode, cycle = 0 }: { mode: 'review' | 'mine' | 'pickups'
               refresh={() => setUpdate((v) => v + 1)}
             />
           ) : (
-            <article key={row.id} className="panel submission">
+            <article key={row.pickupId} className="panel submission">
               <Badge value={row.state} />
               <h3>
                 {row.quantity} × {items[row.item]}
@@ -265,7 +265,10 @@ export function Board({ mode, cycle = 0 }: { mode: 'review' | 'mine' | 'pickups'
           <button disabled={!pages.length} onClick={() => go(pages.slice(0, -1))}>
             Previous
           </button>
-          <button disabled={rows.length <= 25} onClick={() => go([...pages, rows[24].id])}>
+          <button
+            disabled={rows.length <= 25}
+            onClick={() => go([...pages, 'pickupId' in rows[24] ? rows[24].pickupId : rows[24].id])}
+          >
             Next
           </button>
         </div>

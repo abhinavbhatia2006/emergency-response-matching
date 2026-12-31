@@ -58,7 +58,7 @@ docker compose exec -T db pg_restore -U sahara -d restore_check --no-owner --exi
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U sahara -d restore_check < deploy/checks.sql
 ```
 
-Use a new database name for subsequent drills. Both consistency queries should return zero rows. Container-local files are temporary. Store real backups on separate encrypted storage. For recovery, stop intake and matching, restore to a new writer, revoke all restored sessions and recovery codes, and reconcile post-backup physical handoffs with dispatch staff before re-enabling traffic. Confirm recent migrations and inventory totals. Record the actual recovery time and lost data interval.
+Use a new database name for subsequent drills. All consistency queries should return zero rows. Container-local files are temporary. Store real backups on separate encrypted storage. For recovery, stop intake and matching, restore to a new writer, revoke all restored sessions and recovery codes, and reconcile post-backup physical handoffs with dispatch staff before re-enabling traffic. Confirm recent migrations and inventory totals. Record the actual recovery time and lost data interval.
 
 ### Upgrading a pre-1.0 workstation
 
@@ -80,3 +80,7 @@ Load [the Prometheus rules](../deploy/alerts.yaml) in a private monitoring syste
 2. A reservation integrity error rolls back to a savepoint. The worker retries after approximately 5, 10, 20 and 40 seconds. The fifth consecutive integrity failure parks that request. Ordinary stock shortages retry indefinitely. Connection failures interrupt the batch without parking records.
 3. Open Reports and inspect the request and audit trail. Confirm stock with the providers. Resolve any migration or inventory discrepancies and run the [consistency checks](../deploy/checks.sql). Retry once, verify the result and record the incident. A retry never confirms a physical handoff. Cancel the request with a reason if it was handled manually.
 4. During the version 1.2 upgrade stop older matching workers before migration. Older binaries do not understand parked requests.
+
+## Upgrade to 1.3
+
+Pause writes and stop all older processes before V6. Take a verified backup. Migration backfills a pickup for every existing reservation, dispatch and delivery. Reapply grants, then run checks.sql before enabling workers. Verify every client uses the allocations endpoint before dispatching split orders. After the first split assignment, older binaries cannot safely operate on the data. Use a forward fix or reconcile physical movements during an isolated restore.

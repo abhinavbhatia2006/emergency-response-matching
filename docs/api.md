@@ -106,7 +106,7 @@ stateDiagram-v2
 
 The matcher looks at up to 128 due jobs ordered by due time and ID. Within this window, URGENT receives a 30-minute ordering advantage and HIGH receives 10 minutes. Older work can overtake newer priority requests. Workers skip locked rows. This is bounded priority scheduling, without a global ordering guarantee across simultaneous workers.
 
-PostGIS filters by item, active stock, sufficient uncommitted capacity, exclusions and spherical radius. The nearest eligible unlocked source wins with the supply ID as tie breaker. Each request uses one source. The distance is a spherical estimate, not a route. Verify access, timing and transport separately. A worker commits the reservation, request state, audit event and queue removal together. A rollback leaves work available for another worker. Missing stock defers work for approximately 3 seconds, doubling to 120 seconds with jitter. New stock wakes up to 128 nearby eligible jobs.
+PostGIS filters by item, active stock, sufficient uncommitted capacity, exclusions and spherical radius. The nearest eligible unlocked source wins with the supply ID as tie breaker. When no single unlocked source can cover the order, workers try the four largest eligible lots in descending available quantity, then by distance and ID. They take only the quantities needed to complete the order. Seats and bed nights always require one source. A request never holds partial stock. The distance is a spherical estimate, not a route. Verify access, timing and transport separately. A worker commits the reservation, request state, audit event and queue removal together. A rollback leaves work available for another worker. Missing stock defers work for approximately 3 seconds, doubling to 120 seconds with jitter. New stock wakes up to 128 nearby eligible jobs.
 
 CANCEL, RELEASE and RETURN require reasons. RELEASE and RETURN exclude that source from subsequent matches for that request. RETURN is only for confirmed receipt of all usable goods back at the source. A lost or partially returned shipment requires manual reconciliation by the dispatch lead. Keep the original reservation until reconciled. Delivery permanently consumes the units. The overview flags waiting requests after 15 minutes and unconfirmed reservations after 30 minutes. The worker never releases goods solely on a timer.
 
@@ -115,3 +115,11 @@ CANCEL, RELEASE and RETURN require reasons. RELEASE and RETURN exclude that sour
 Staff can read `GET /api/operations/demand?days=7` for 1–90 UTC calendar days inclusive of today. Rows group currently known outcomes by intake date and item. Waiting, delivered and cancelled are request counts. Units sum all original requested quantities, including cancelled demand.
 
 `GET /api/operations/blocked` lists up to 100 oldest parked matches. Dispatchers and administrators can return one to the queue with `POST /api/operations/blocked/{id}/retry` and the usual write header. A duplicate retry returns 409.
+
+## Coordinated pickups
+
+Use `GET /api/requests/{id}/allocations?version=N` for the full pickup plan. A stale request version returns 409. The legacy supplyId and distanceM identify the first planned source only. For provider pickup pagination use the last visible pickupId as the exclusive before cursor. Each provider sees only its own lots.
+
+Dispatch requires every reserved source to be active. Dispatch, delivery, release and return operate on the whole order. Release and verified return exclude all assigned lots for that request. Do not use these transitions for a partial physical handoff. Escalate discrepancies to the dispatch lead.
+
+Dispatchers and administrators can POST to `/api/requests/{id}/priority` with version, priority and a required reason (at most 200 characters) while waiting. A change wakes ordinary deferred work and preserves the original intake time for aging.

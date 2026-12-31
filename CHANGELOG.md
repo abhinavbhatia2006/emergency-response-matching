@@ -1,5 +1,10 @@
 # Release history
 
+## 1.3.0
+
+- Support all-or-nothing reservations across up to four sources for divisible goods, with versioned dispatch and return.
+- Add audited priority changes, per-provider pickup quantities and allocation reconciliation.
+
 ## 1.2.0
 
 - Isolate failing reservations with savepoints, delayed retries and audited operator recovery.

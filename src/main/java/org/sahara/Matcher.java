@@ -13,11 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class Matcher {
-    private record Candidate(long id, double metres) {}
+    private final Allocations allocations;
     private final JdbcTemplate db;
     private final Records records;
 
-    Matcher(JdbcTemplate db, Records records) {
+    Matcher(JdbcTemplate db, Records records, Allocations allocations) {
+        this.allocations=allocations;
         this.db = db;
         this.records = records;
     }
@@ -62,17 +63,7 @@ class Matcher {
     }
 
     private Outcome reserve(long id) {
-        var candidates = db.query("""
-            SELECT s.id, s.position <-> r.position AS metres
-            FROM requests r JOIN supplies s ON s.item=r.item
-            WHERE r.id=? AND s.active AND s.total>s.reserved+s.delivered
-              AND s.total-s.reserved-s.delivered>=r.quantity
-              AND ST_DWithin(s.position,r.position,r.radius_km*1000,false)
-              AND NOT EXISTS (SELECT FROM exclusions x WHERE x.request_id=r.id AND x.supply_id=s.id)
-            ORDER BY s.position <-> r.position, s.id
-            LIMIT 1 FOR UPDATE OF s SKIP LOCKED
-            """, (rs,i) -> new Candidate(rs.getLong(1),rs.getDouble(2)), id);
-        if (candidates.isEmpty()) {
+        if (!allocations.reserve(id)) {
             db.update("""
                 UPDATE match_queue SET faults=0, attempts=attempts+1,
                   due_at=clock_timestamp() + (least(120, 3*(1 << least(6,attempts))) + random())*interval '1 second'
@@ -80,17 +71,7 @@ class Matcher {
                 """, id);
             return Outcome.DEFERRED;
         }
-        Candidate best = candidates.getFirst();
-        db.update("""
-            UPDATE supplies SET reserved=reserved+(SELECT quantity FROM requests WHERE id=?),
-              version=version+1 WHERE id=?
-            """, id, best.id());
-        db.update("""
-            UPDATE requests SET state='RESERVED',supply_id=?,distance_m=?,updated_at=now(),version=version+1
-            WHERE id=?
-            """, best.id(), best.metres(), id);
         db.update("DELETE FROM match_queue WHERE request_id=?", id);
-        records.event("system", "RESERVED", id, best.id(), "Within search radius");
         return Outcome.RESERVED;
     }
 }

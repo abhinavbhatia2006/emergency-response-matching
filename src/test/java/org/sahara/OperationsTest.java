@@ -35,7 +35,7 @@ class OperationsTest {
     @BeforeEach
     void reset() {
         assertEquals("sahara_test",db.queryForObject("SELECT current_database()",String.class));
-        db.execute("TRUNCATE recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+        db.execute("TRUNCATE allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
     }
 
     Job request(int quantity, Priority priority) {
@@ -388,5 +388,110 @@ class OperationsTest {
         assertFalse(report.body().contains(waiting.label()));
         assertEquals(400,call("operations/demand?days=400",null,false).statusCode());
         assertEquals("[]",call("operations/blocked",null,false).body());
+    }
+
+
+    @Test
+    void splitReservationBalancesEverySourceAndRejectsPausedDispatch() throws Exception {
+        var a=stock(77.2,2);
+        var b=stock(77.21,3);
+        var job=request(5,Priority.NORMAL);
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+        var held=records.job(job.id(),false);
+        assertEquals(2,records.supply(a.id()).reserved());
+        assertEquals(3,records.supply(b.id()).reserved());
+        signIn();
+        var parts=call("requests/"+job.id()+"/allocations?version="+held.version(),null,false);
+        assertEquals(200,parts.statusCode());
+        assertTrue(parts.body().contains("\"quantity\":3"));
+        ops.adjust(ADMIN,b.id(),new Adjustment(1L,false,3));
+        assertThrows(Failure.class,()->change(held,Action.DISPATCH));
+        ops.adjust(ADMIN,b.id(),new Adjustment(2L,true,3));
+        var sent=change(held,Action.DISPATCH);
+        assertEquals(409,call("requests/"+job.id()+"/allocations?version="+held.version(),null,false).statusCode());
+        change(sent,Action.DELIVER);
+        assertEquals(2,records.supply(a.id()).delivered());
+        assertEquals(3,records.supply(b.id()).delivered());
+        assertEquals(0,records.supply(b.id()).reserved());
+    }
+
+    @Test
+    void splitReturnExcludesBothSourcesAndNeverHoldsAPartialOrder() {
+        var a=stock(77.2,2);
+        var job=request(5,Priority.NORMAL);
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        assertEquals(0,records.supply(a.id()).reserved());
+        var b=stock(77.21,3);
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+        change(change(records.job(job.id(),false),Action.DISPATCH),Action.RETURN);
+        assertEquals(0,records.supply(a.id()).reserved());
+        assertEquals(0,records.supply(b.id()).reserved());
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        assertEquals(2,db.queryForObject("SELECT count(*) FROM exclusions",Integer.class));
+    }
+
+    @Test
+    void concurrentBundlesNeverExceedEitherSource() throws Exception {
+        var a=stock(77.2,3);
+        var b=stock(77.21,3);
+        for(int i=0;i<12;i++) request(5,Priority.NORMAL);
+        try(var pool=Executors.newFixedThreadPool(8)) {
+            var jobs=IntStream.range(0,12).mapToObj(i->pool.submit(()->matcher.one())).toList();
+            for(var f:jobs) f.get();
+        }
+        db.update("UPDATE match_queue SET due_at=now()");
+        while(matcher.one()!=Matcher.Outcome.EMPTY) { /* drain skipped rows */ }
+        assertEquals(1,records.summary().reserved());
+        assertEquals(5,records.supply(a.id()).reserved()+records.supply(b.id()).reserved());
+    }
+
+    @Test
+    void dispatcherCanReprioritizeOnlyWaitingWorkWithAuditReason() throws Exception {
+        var low=request(1,Priority.NORMAL);
+        var now=request(1,Priority.NORMAL);
+        signIn();
+        String path="requests/"+now.id()+"/priority";
+        String body="{\"version\":0,\"priority\":\"URGENT\",\"reason\":\"Verified change\"}";
+        assertEquals(200,call(path,body,true).statusCode());
+        assertEquals(409,call(path,body,true).statusCode());
+        stock(77.2,1);
+        matcher.one();
+        assertEquals(State.RESERVED,records.job(now.id(),false).state());
+        assertEquals(State.WAITING,records.job(low.id(),false).state());
+    }
+
+
+    @Test
+    void splitHandoffsKeepPrivatePickupsSeparateAndJournalEverySource() {
+        db.update("DELETE FROM operators WHERE login='lotowner'");
+        db.update("INSERT INTO operators VALUES ('lotowner','unused','PROVIDER')");
+        for (int i=0;i<2;i++) {
+            var offer=community.offer(()->"lotowner",UUID.randomUUID(),new Community.Submission<>(
+                new Offer(Item.MEAL,"Lot "+i,BASE,3),"private"));
+            community.review(()->ADMIN,offer.id(),new Community.Decision(true,"Verified"));
+        }
+        var job=request(5,Priority.HIGH);
+        matcher.one();
+        var pickups=community.pickups(()->"lotowner",Long.MAX_VALUE);
+        assertEquals(2,pickups.size());
+        assertEquals(5,pickups.stream().mapToInt(Community.Pickup::quantity).sum());
+        assertEquals(List.of(pickups.getLast()),community.pickups(()->"lotowner",pickups.getFirst().pickupId()));
+        change(records.job(job.id(),false),Action.RELEASE);
+        for(var pickup:pickups) {
+            assertEquals("RELEASED",records.events(Long.MAX_VALUE,null,pickup.supplyId(),5).getFirst().action());
+        }
+    }
+
+    @Test
+    void passengerGroupsStayTogetherAndFiveStopsAreNeverReserved() {
+        for(int i=0;i<5;i++) {
+            stock(77.2,1);
+            ops.offer(ADMIN,UUID.randomUUID(),new Offer(Item.PASSENGER_SEAT,"Van",BASE,1));
+        }
+        request(5,Priority.NORMAL);
+        ops.intake(ADMIN,UUID.randomUUID(),new Intake(Item.PASSENGER_SEAT,"Party",BASE,2,5,Priority.NORMAL));
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM allocations",Integer.class));
     }
 }

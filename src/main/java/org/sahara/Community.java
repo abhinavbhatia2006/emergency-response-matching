@@ -21,7 +21,7 @@ class Community {
     record Card(long id, String kind, String owner, String contact, Object body, String decision,
                 String note, Instant createdAt, Long requestId, Long supplyId, String state,
                 Long version, Integer total, Integer reserved, Integer delivered, Boolean active) {}
-    record Pickup(long id, long supplyId, Item item, int quantity, State state) {}
+    record Pickup(long pickupId, long id, long supplyId, Item item, int quantity, State state) {}
     record Cancel(@NotNull @PositiveOrZero Long version, @NotBlank @Size(max=200) String reason) {}
 
     private static final String SELECT = """
@@ -64,12 +64,13 @@ class Community {
     @GetMapping("/mine/supplies/pickups")
     List<Pickup> pickups(Principal p,@RequestParam(defaultValue="9223372036854775807") long before) {
         return db.query("""
-            SELECT r.id,r.supply_id,r.item,r.quantity,r.state FROM requests r
-            JOIN submissions c ON r.supply_id=c.supply_id
-            WHERE c.owner=? AND r.state IN ('RESERVED','DISPATCHED') AND r.id<?
-            ORDER BY r.id DESC LIMIT 26
-            """, (r,i)->new Pickup(r.getLong(1),r.getLong(2),Item.valueOf(r.getString(3)),
-                r.getInt(4),State.valueOf(r.getString(5))),p.getName(),before);
+            SELECT a.id,r.id,a.supply_id,r.item,a.quantity,r.state FROM allocations a
+            JOIN requests r ON r.id=a.request_id JOIN submissions c ON a.supply_id=c.supply_id
+            WHERE c.owner=? AND r.state IN ('RESERVED','DISPATCHED') AND a.id<?
+            ORDER BY a.id DESC LIMIT 26
+            """, (r,i)->new Pickup(r.getLong(1),r.getLong(2),r.getLong(3),Item.valueOf(r.getString(4)),
+                r.getInt(5),State.valueOf(r.getString(6))),p.getName(),before);
+
     }
 
     @PostMapping("/mine/requests")
