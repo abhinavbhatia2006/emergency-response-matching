@@ -1,5 +1,10 @@
 # Release history
 
+## 1.12.0
+
+- Offer separate Kubernetes web and worker pools with shared release images and independent scaling.
+- Verify pending work survives a complete worker outage and resumes on recovery.
+
 ## 1.11.0
 
 - Allow divisible requests to be submitted as separately tracked deliveries with explicit consent.

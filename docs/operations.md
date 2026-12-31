@@ -15,8 +15,10 @@ The application serves the production frontend and API on port 8080. It requires
 | SAHARA_METRICS_TOKEN | Optional random bearer credential for a private metrics collector. Use 32 random bytes encoded as hex. |
 | SECURE_COOKIES | Defaults to true. Compose overrides this for loopback. |
 | MAP_TILES | GRID, LOCAL or OSM. The cluster default GRID sends no tile traffic. LOCAL expects same-origin OSM-derived tiles. |
-| POOL_SIZE | Maximum application connections per process. Defaults to 16, set to 10 in Kubernetes. |
+| POOL_SIZE | Maximum application connections per process. Defaults to 16, set to 10 on web pods and 6 on dedicated workers. |
 | MATCHING_ENABLED | Defaults to true. Disable on API-only replicas or when rehearsing a restore. |
+| DELIVERY_ENABLED | Defaults to true. Disable on API-only replicas to leave email and push delivery to workers. |
+| WORKER_ONLY | Defaults to false. When true, only GET requests to liveness, readiness and authenticated Prometheus metrics can pass the worker filter. |
 | MATCHING_BATCH, MATCHING_DELAY_MS | Maximum transactions per worker cycle and delay between cycles. Defaults to 48 and 350. Use positive integers. |
 | APP_PORT | Host port used by Compose. Defaults to 8080. |
 | SPRING_FLYWAY_ENABLED | Defaults to true. Set to false only when migrations have run separately. |
@@ -28,7 +30,7 @@ The application serves the production frontend and API on port 8080. It requires
 3. Grant the runtime role CONNECT, schema USAGE, SELECT on application tables, sequence USAGE and SELECT, and application DML. Limit events to INSERT and SELECT. Keep the runtime role out of administrator and replication roles. Apply the grants after every schema upgrade. Use [the grant example](../deploy/grants.sql) with an existing role named sahara_app.
 4. From the checked tag, build `docker build -t "$IMAGE" .` and push the image to your registry. Alternatively download the image archive from that tag's successful Verify workflow. Check `sha256sum -c sahara.tar.gz.sha256` and run `docker load -i sahara.tar.gz`. Retag and push it. Record the immutable registry digest.
 5. Create a namespace and use a secret manager to provision a Secret named `sahara-config` with the configured variable names above. Use a separate high-entropy initial administrator password. For a private registry, provide an image pull secret. Mount the PostgreSQL CA and set `sslrootcert` in the JDBC URL when required. Set up CPU metrics for the autoscaler.
-6. Set the registry and digest in a deployment copy of `deploy/kubernetes/kustomization.yaml`. Replace `newName` and replace `newTag` with `digest: sha256:...`. The checked-in image domain deliberately cannot resolve. Check the selected Kubernetes context before applying changes.
+6. Set the registry and digest in a deployment copy of `deploy/kubernetes/base/kustomization.yaml`. Replace `newName` and replace `newTag` with `digest: sha256:...`. The checked-in image domain deliberately cannot resolve. Check the selected Kubernetes context before applying changes.
 
 ```sh
 kubectl -n sahara apply --dry-run=server -k deploy/kubernetes
@@ -124,7 +126,21 @@ Stop older writers before V10 so they cannot reserve expired inventory. Apply th
 
 Each replica defaults to one matching worker. MATCHING_WORKERS allows up to half the connection pool. Each slot runs at most MATCHING_BATCH transactions per cycle and skips new cycles while occupied. Watch sahara_match_busy_total with queue age. The worker skips locked inventory, so adding workers can increase retries when requests concentrate on a single lot. Compare lag and database saturation under representative contention before changing concurrency.
 
-For separate worker capacity, run the same image with matching enabled behind a private service and remove it from public ingress. Set MATCHING_ENABLED=false on web replicas. Keep the same writer and encryption key, and budget connections across both groups. Do not disable all workers during operation.
+### Separate web and worker pools
+
+For independent scaling, use the isolated profile in place of the commands in step 6. Both profiles share the same versioned image, database and Secret.
+
+```sh
+kubectl -n sahara apply --dry-run=server -k deploy/isolated
+kubectl -n sahara apply -k deploy/isolated
+kubectl -n sahara rollout status deployment/sahara-worker --timeout=6m
+kubectl -n sahara rollout status deployment/sahara --timeout=6m
+kubectl -n sahara get pods,hpa,pdb
+```
+
+The Service and HPA select only web pods. Two worker pods handle matching and outbound notifications. Each runs two matching slots and has six database connections. With one surge pod per Deployment, plan for 130 web connections and 18 worker connections, plus administration and maintenance capacity. Allow additional headroom for terminating pods. Keep workers off ingress. Permit private probe and metrics traffic and restrict worker egress to necessary destinations, including configured notification providers.
+
+Set the worker replica count in `deploy/isolated/worker/role.yaml` based on sustained queue lag, pool waits and writer capacity. The worker disruption budget requires one available pod. Watch the queue during rollout. While all workers are offline, users can submit requests but matching and notifications will wait. Restore the workers and verify that eligible jobs drain and inventory balances reconcile. When switching back, roll out the combined profile and confirm processing before retiring the separate worker Deployment and its disruption budget. Applying the combined profile alone leaves those objects running.
 
 ## Privileged access and upgrade to 1.8
 

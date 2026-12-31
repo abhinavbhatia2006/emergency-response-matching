@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: runtime
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: service
+          resources:
+            requests:
+              cpu: 250m
+          env:
+            - name: WORKER_ONLY
+              value: "true"
+            - name: MATCHING_ENABLED
+              value: "true"
+            - name: MATCHING_WORKERS
+              value: "2"
+            - name: DELIVERY_ENABLED
+              value: "true"
+            - name: POOL_SIZE
+              value: "6"
