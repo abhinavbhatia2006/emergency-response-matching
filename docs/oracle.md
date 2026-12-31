@@ -17,7 +17,7 @@ Oracle may reclaim idle instances. Check free allowances, VM health, disk space 
 On a new, dedicated Ubuntu VM, use a clean root-owned release directory. Substitute your real DNS name. Confirm the checked-out commit matches the verified tag before installation.
 
 ```sh
-sudo git clone --branch v1.1.0 --depth 1 https://github.com/abhinavbhatia2006/emergency-response-matching.git /opt/sahara
+sudo git clone --branch v1.6.0 --depth 1 https://github.com/abhinavbhatia2006/emergency-response-matching.git /opt/sahara
 cd /opt/sahara/deploy/oracle
 sudo git rev-parse HEAD
 sudo bash install.sh your-name.duckdns.org
@@ -26,7 +26,7 @@ sudo bash install.sh your-name.duckdns.org
 The installer adds Docker, builds the project from locked sources, starts the database, runs Flyway separately and grants runtime privileges. The bootstrap password is removed from the service environment before Caddy starts. The installer schedules backups, rehearses a restore and checks HTTPS. Failures after startup can leave the service online. To close public access run `sudo docker compose --env-file private/settings stop edge` in this directory.
 
 - Privately retrieve the first admin password from `private/initial-admin` as root. Sign in over HTTPS, change it, remove the initial file and set up a second administrator. Never paste secrets or expanded Compose configuration into support tickets.
-- Keep the root-only `private/settings` with the database. Protect it separately from source control. Keep the Docker volumes across upgrades. Never run `down -v` on this host.
+- Keep the root-only `private/settings` with the database. Back up SAHARA_DATA_KEY securely off the server before accepting any real data. A database dump alone cannot recover protected contact or authenticator data. See [account protection](operations.md#account-protection-and-upgrade-to-14) and [optional SMTP](operations.md#optional-mail-delivery). Keep the Docker volumes across upgrades. Never run `down -v` on this host.
 - Test from another network. Verify HTTPS, the login flow, a synthetic match and the map. Management paths should return 404 externally. Check container health with `sudo docker compose --env-file private/settings ps`.
 - Street tiles are opt-in. Follow the [OpenStreetMap usage policy](https://operations.osmfoundation.org/policies/tiles/). Arrange appropriate tile hosting before high traffic.
 
