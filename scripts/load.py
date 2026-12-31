@@ -53,6 +53,12 @@ if args.peer:
             if attempt==59:
                 raise
             time.sleep(1)
+# The coordinator is idle while the submission pool runs. Do not reuse
+# its login sockets after the server keep-alive deadline.
+for conn in client.connections.values():
+    conn.close()
+client.connections.clear()
+
 position = {"site":"Test point","lat":-(10+secrets.randbelow(50000)/1000),
             "lon":-(10+secrets.randbelow(120000)/1000)}
 base = {"label":"Concurrency check","item":"HYGIENE_KIT","location":position}
