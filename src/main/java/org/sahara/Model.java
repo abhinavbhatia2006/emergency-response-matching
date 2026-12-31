@@ -22,10 +22,18 @@ final class Model {
 
     sealed interface Form permits Intake, Offer {}
 
+    record Route(@Positive long supplyId,@Min(1) @Max(1440) int minutes) {}
+
     record Intake(@NotNull Item item, @NotBlank @Size(max=80) String label,
                   @NotNull @Valid Location location,
                   @Min(1) @Max(10000) int quantity,
-                  @Min(1) @Max(250) int radiusKm, @NotNull Priority priority) implements Form {}
+                  @Min(1) @Max(250) int radiusKm, @NotNull Priority priority,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                  @Size(max=8) java.util.List<@NotNull @Valid Route> routes) implements Form {
+        Intake(Item item,String label,Location location,int quantity,int radiusKm,Priority priority) {
+            this(item,label,location,quantity,radiusKm,priority,null);
+        }
+    }
 
     record Offer(@NotNull Item item, @NotBlank @Size(max=80) String label,
                  @NotNull @Valid Location location, @Min(1) @Max(1000000) int total,

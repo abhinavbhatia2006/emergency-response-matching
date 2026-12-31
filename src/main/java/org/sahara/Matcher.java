@@ -28,24 +28,28 @@ class Matcher {
     @Transactional
     Outcome one() {
         // Limit sorting to a ready window. Age offsets prevent indefinite priority starvation.
+        record Work(long id,boolean routed) {}
         var ready = db.query("""
             WITH due AS MATERIALIZED (
                 SELECT request_id FROM match_queue WHERE due_at<=now() AND blocked_at IS NULL
                 ORDER BY due_at,request_id LIMIT 128
+            ), chosen AS MATERIALIZED (
+                SELECT r.id FROM due JOIN requests r ON r.id=due.request_id
+                WHERE r.state='WAITING'
+                ORDER BY r.created_at - CASE r.priority
+                    WHEN 'URGENT' THEN interval '30 minutes'
+                    WHEN 'HIGH' THEN interval '10 minutes' ELSE interval '0' END, r.id
+                LIMIT 1 FOR UPDATE OF r SKIP LOCKED
             )
-            SELECT r.id FROM due JOIN requests r ON r.id=due.request_id
-            WHERE r.state='WAITING'
-            ORDER BY r.created_at - CASE r.priority
-                WHEN 'URGENT' THEN interval '30 minutes'
-                WHEN 'HIGH' THEN interval '10 minutes' ELSE interval '0' END, r.id
-            LIMIT 1 FOR UPDATE OF r SKIP LOCKED
-            """, (rs,i) -> rs.getLong(1));
+            SELECT id,EXISTS(SELECT FROM request_routes WHERE request_id=chosen.id AND valid_until>now())
+            FROM chosen
+            """, (rs,i) -> new Work(rs.getLong(1),rs.getBoolean(2)));
         if (ready.isEmpty()) return Outcome.EMPTY;
-        long id = ready.getFirst();
+        long id = ready.getFirst().id();
         var tx = TransactionAspectSupport.currentTransactionStatus();
         var checkpoint = tx.createSavepoint();
         try {
-            return reserve(id);
+            return reserve(id,ready.getFirst().routed());
         } catch (DataIntegrityViolationException fault) {
             // Keep the request lock. Roll back stock, events and any partial assignment together.
             tx.rollbackToSavepoint(checkpoint);
@@ -62,8 +66,8 @@ class Matcher {
         }
     }
 
-    private Outcome reserve(long id) {
-        if (!allocations.reserve(id)) {
+    private Outcome reserve(long id,boolean routed) {
+        if (!allocations.reserve(id,routed)) {
             db.update("""
                 UPDATE match_queue SET faults=0, attempts=attempts+1,
                   due_at=clock_timestamp() + (least(120, 3*(1 << least(6,attempts))) + random())*interval '1 second'

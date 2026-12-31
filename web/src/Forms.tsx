@@ -354,6 +354,59 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
   )
 }
 
+export function TravelFields() {
+  const [count, setCount] = useState(0)
+  return (
+    <details>
+      <summary>Verified travel times (optional)</summary>
+      <p>
+        Use recent estimates from dispatch. Confirmed routes take priority for 30 minutes within the
+        search radius.
+      </p>
+      {Array.from({ length: count }, (_, i) => (
+        <div className="pair" key={i}>
+          <label>
+            Supply reference
+            <input
+              name={'source' + i}
+              placeholder="SP-0001"
+              pattern="([Ss][Pp]-)?[0-9]+"
+              maxLength={18}
+              required
+            />
+          </label>
+          <label>
+            Travel minutes
+            <input name={'minutes' + i} type="number" min={1} max={1440} required />
+          </label>
+        </div>
+      ))}
+      <div className="actions">
+        {count < 8 && (
+          <button type="button" onClick={() => setCount(count + 1)}>
+            Add route
+          </button>
+        )}
+        {count > 0 && (
+          <button type="button" onClick={() => setCount(count - 1)}>
+            Remove last route
+          </button>
+        )}
+      </div>
+    </details>
+  )
+}
+
+export function routeValues(data: Record<string, string>) {
+  const routes = []
+  for (let i = 0; data['source' + i]; i++)
+    routes.push({
+      supplyId: Number(data['source' + i].replace(/^SP-/i, '')),
+      minutes: Number(data['minutes' + i]),
+    })
+  return routes.length ? routes : undefined
+}
+
 export function Intake({
   supply,
   done,
@@ -365,6 +418,11 @@ export function Intake({
 }) {
   const { submit, busy, alert } = useSubmit()
   const last = useRef({ payload: '', key: '' })
+  const [item, setItem] = useState(Object.keys(items)[0])
+  const [quantity, setQuantity] = useState(1)
+  const [parts, setParts] = useState(1)
+  const divisible = community && !supply && !['BED_NIGHT', 'PASSENGER_SEAT'].includes(item)
+  const count = divisible && quantity >= parts ? parts : 1
   const [gps, setGps] = useState('')
   const [showMap, setShowMap] = useState(false)
   const [coords, setCoords] = useState({ lat: '', lon: '' })
@@ -392,11 +450,25 @@ export function Intake({
                 total: +d.quantity,
                 expiresAt: d.deadline ? new Date(d.deadline).toISOString() : undefined,
               }
-            : { quantity: +d.quantity, priority: d.priority, radiusKm: +d.radius }),
+            : {
+                quantity: +d.quantity,
+                priority: d.priority,
+                radiusKm: +d.radius,
+                routes: community ? undefined : routeValues(d),
+              }),
         }
         const input = community ? { body, contact: d.contact.trim() } : body
-        const payload = JSON.stringify(input)
+        const payload = JSON.stringify({ input, count })
         if (last.current.payload !== payload) last.current = { payload, key: crypto.randomUUID() }
+        if (count > 1) {
+          const entries = await api<Entry[]>(
+            'mine/requests/deliveries?count=' + count,
+            input,
+            last.current.key,
+          )
+          done(entries[0])
+          return
+        }
         done(
           await api<Entry>(
             (community ? 'mine/' : '') + (supply ? 'supplies' : 'requests'),
@@ -410,7 +482,7 @@ export function Intake({
         {supply ? 'Provider or depot' : 'Request title'}
         <input
           name="label"
-          maxLength={80}
+          maxLength={count > 1 ? 74 : 80}
           required
           placeholder={supply ? 'e.g. West distribution centre' : 'e.g. Meals for evacuation centre'}
         />
@@ -418,7 +490,13 @@ export function Intake({
       <div className="pair">
         <label>
           Item
-          <select name="item">
+          <select
+            name="item"
+            onChange={(e) => {
+              setItem(e.target.value)
+              setParts(1)
+            }}
+          >
             <Options options={items} />
           </select>
         </label>
@@ -426,6 +504,10 @@ export function Intake({
           {supply ? 'Units available' : 'Units needed'}
           <input
             name="quantity"
+            onChange={(e) => {
+              setQuantity(+e.target.value)
+              setParts(1)
+            }}
             type="number"
             defaultValue={1}
             min={1}
@@ -434,6 +516,32 @@ export function Intake({
           />
         </label>
       </div>
+      {!community && !supply && <TravelFields />}
+      {divisible && quantity >= 2 && (
+        <label>
+          Delivery preference
+          <select value={count} onChange={(e) => setParts(+e.target.value)}>
+            <option value={1}>One complete delivery</option>
+            {[2, 3, 4]
+              .filter((n) => n <= quantity)
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n} independent deliveries
+                </option>
+              ))}
+          </select>
+          {count > 1 && (
+            <small>
+              Submit{' '}
+              {Array.from(
+                { length: count },
+                (_, i) => Math.floor(quantity / count) + (i < quantity % count ? 1 : 0),
+              ).join(' + ')}{' '}
+              units as separate requests. Each can be approved, delivered or cancelled independently.
+            </small>
+          )}
+        </label>
+      )}
       {supply && (
         <label>
           Pickup deadline (optional, local time)
