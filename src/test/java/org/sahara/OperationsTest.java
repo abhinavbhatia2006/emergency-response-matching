@@ -824,4 +824,33 @@ class OperationsTest {
         assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
         assertEquals(0,db.queryForObject("SELECT reserved FROM supplies",Integer.class));
     }
+
+
+    @Test
+    void contractCoversIntakeAndRejectsUnsupportedClients() throws Exception {
+        assertEquals(401,call("openapi",null,false).statusCode());
+        signIn();
+        var contract=call("openapi",null,false);
+        assertEquals(200,contract.statusCode());
+        var spec=new tools.jackson.databind.ObjectMapper().readTree(contract.body());
+        assertEquals("1.0.0",spec.at("/info/version").asString());
+        assertTrue(spec.at("/paths/~1api~1requests/post/requestBody").isObject());
+        assertTrue(spec.at("/paths/~1api~1requests~1{id}~1allocations/get").isObject());
+        assertTrue(spec.at("/components/securitySchemes/session").isObject());
+        assertTrue(spec.at("/components/schemas/Offer/properties/expiresAt").isObject());
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/session"))
+            .header("Cookie",cookie).header("Sahara-API-Version","99").build();
+        assertEquals(406,client.send(req,HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals("1",call("session",null,false).headers().firstValue("Sahara-API-Version").orElseThrow());
+    }
+
+
+    @Test
+    void productionEnrollmentAppliesOnlyToPrivilegedAccountsWithoutAFactor() {
+        for (Role role:Role.values()) {
+            assertEquals(Set.of(Role.ADMIN,Role.DISPATCHER).contains(role),Security.enroll(true,role.name(),false));
+            assertFalse(Security.enroll(true,role.name(),true));
+            assertFalse(Security.enroll(false,role.name(),false));
+        }
+    }
 }

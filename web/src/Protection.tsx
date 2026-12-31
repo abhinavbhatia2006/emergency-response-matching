@@ -22,7 +22,7 @@ export function Protection() {
   )
 }
 
-function Settings() {
+export function Settings({ enrollment = false }: { enrollment?: boolean } = {}) {
   const { alert, busy, submit, run } = useSubmit()
   const [status, setStatus] = useState<Status>()
   const [secret, setSecret] = useState('')
@@ -45,7 +45,9 @@ function Settings() {
             value={saved.value}
             onFocus={(e) => e.target.select()}
           />
-          <button onClick={() => setSaved(undefined)}>I saved it</button>
+          <button onClick={() => (enrollment ? location.reload() : setSaved(undefined))}>
+            I saved it
+          </button>
         </>
       ) : secret ? (
         <form
@@ -78,14 +80,16 @@ function Settings() {
       ) : (
         status && (
           <>
-            <div className="actions">
-              <button aria-pressed={view === 'otp'} onClick={() => setView('otp')}>
-                Authenticator
-              </button>
-              <button aria-pressed={view === 'reset'} onClick={() => setView('reset')}>
-                Password recovery
-              </button>
-            </div>
+            {!enrollment && (
+              <div className="actions">
+                <button aria-pressed={view === 'otp'} onClick={() => setView('otp')}>
+                  Authenticator
+                </button>
+                <button aria-pressed={view === 'reset'} onClick={() => setView('reset')}>
+                  Password recovery
+                </button>
+              </div>
+            )}
             <form
               key={view + status.enabled}
               onSubmit={submit(async (data) => {
@@ -94,6 +98,7 @@ function Settings() {
                   setSaved({ label: 'Password recovery key', value: value.code })
                 } else if (status.enabled) {
                   await api('account/authenticator/disable', data)
+                  location.reload()
                 } else {
                   const dataKey = await api<{ secret: string }>('account/authenticator', data)
                   setSecret(dataKey.secret)
@@ -135,7 +140,7 @@ function Settings() {
                     : 'Set up authenticator'}
               </button>
             </form>
-            <Email />
+            {!enrollment && <Email />}
           </>
         )
       )}

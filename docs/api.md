@@ -2,6 +2,8 @@
 
 The service and console share an origin. Paths below follow `/api`. Send JSON for writes, include `X-Sahara: 1` on every non-GET request, and retain the HttpOnly session cookie. Use HTTPS. No endpoint accepts a caller-supplied actor identity for an operational change.
 
+The current major version is 1. Send `Sahara-API-Version: 1` or omit it for existing clients. Unsupported versions receive 406 before writes. Signed-in staff can download the OpenAPI document from GET /api/openapi. The business rules in this guide also apply.
+
 ## Access
 
 | Account | Allowed operations |
@@ -11,6 +13,8 @@ The service and console share an origin. Paths below follow `/api`. Send JSON fo
 | Observer | Read operational requests, inventory, activity, map and counts. No submission contact details or writes. |
 | Dispatcher | Observer capabilities plus submission review, callback lookup, intake, inventory and handoff actions. |
 | Administrator | Dispatcher capabilities plus account management, recovery code issuance and metrics. |
+
+A production administrator or dispatcher who has not enrolled an authenticator receives enrollmentRequired=true on sign-in. This session can manage its password, read its own session and protection status, sign out and enroll. Operational access requires successful enrollment. Disabling the authenticator returns that account to enrollment.
 
 ## Accounts
 

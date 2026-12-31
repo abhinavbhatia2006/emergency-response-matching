@@ -1,5 +1,10 @@
 # Release history
 
+## 1.8.0
+
+- Require second-factor enrollment for production administrators and dispatchers.
+- Publish an authenticated OpenAPI contract, enforce the API version and bound authentication work.
+
 ## 1.7.0
 
 - Add supply cutoffs for time-sensitive pickups. Validate at review, reservation and dispatch.

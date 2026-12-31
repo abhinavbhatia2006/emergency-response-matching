@@ -12,6 +12,7 @@ export async function api<T>(path: string, body?: unknown, key?: string): Promis
     method,
     headers: {
       'X-Sahara': '1',
+      'Sahara-API-Version': '1',
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(key ? { 'Idempotency-Key': key } : {}),
     },

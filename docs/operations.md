@@ -125,3 +125,9 @@ Stop older writers before V10 so they cannot reserve expired inventory. Apply th
 Each replica defaults to one matching worker. MATCHING_WORKERS allows up to half the connection pool. Each slot runs at most MATCHING_BATCH transactions per cycle and skips new cycles while occupied. Watch sahara_match_busy_total with queue age. The worker skips locked inventory, so adding workers can increase retries when requests concentrate on a single lot. Compare lag and database saturation under representative contention before changing concurrency.
 
 For separate worker capacity, run the same image with matching enabled behind a private service and remove it from public ingress. Set MATCHING_ENABLED=false on web replicas. Keep the same writer and encryption key, and budget connections across both groups. Do not disable all workers during operation.
+
+## Privileged access and upgrade to 1.8
+
+Enable secure cookies on every public instance. With SECURE_COOKIES=true (the default), administrators and dispatchers must enroll an authenticator. The insecure workstation profile is for loopback tests only. Before upgrading, enroll two administrators separately and store their backup codes offline. Perform initial enrollment privately, before exposing the gateway. Limit access to staff account provisioning. An attacker who acquires an initial password before the operator could enroll a different device. Verify the operator independently and issue fresh credentials if enrollment is in doubt.
+
+AUTH_CONCURRENCY defaults to eight in-flight password, recovery and account operations per replica. Excess requests receive 503 with Retry-After. Tune against CPU capacity and preserve the edge rate limits. Confirm the dashboard and team endpoints return 403 to a new unenrolled privileged account. Deployment verification on Arm exercises this sequence over HTTPS.
