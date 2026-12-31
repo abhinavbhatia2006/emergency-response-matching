@@ -1,0 +1,16 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sahara
+spec:
+  template:
+    spec:
+      containers:
+        - name: service
+          env:
+            - name: MATCHING_ENABLED
+              value: "false"
+            - name: DELIVERY_ENABLED
+              value: "false"
+            - name: WORKER_ONLY
+              value: "false"

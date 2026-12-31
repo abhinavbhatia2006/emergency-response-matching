@@ -14,6 +14,7 @@ k() { kubectl --context "$context" --namespace sahara "$@"; }
 finish() {
   if [[ $? != 0 ]]; then
     k get pods,hpa,pdb || true
+    k logs -l app.kubernetes.io/name=sahara-worker --tail=30 || true
     k get events --sort-by=.lastTimestamp | tail -30 || true
     k logs -l app.kubernetes.io/name=sahara --tail=30 || true
   fi
@@ -43,13 +44,52 @@ k create secret generic sahara-config \
   --from-literal=DATABASE_USER=sahara --from-literal=DATABASE_PASSWORD="$DATABASE_PASSWORD" \
   --from-literal=ADMIN_PASSWORD="$ADMIN_PASSWORD"
 # Only the test image reference changes. The database is outside the cluster.
-kubectl kustomize deploy/kubernetes |
-  sed "s|image: registry.example.invalid/sahara:.*|image: $image|" | k apply -f -
+k apply --dry-run=server -f target/sahara.yaml
+sed "s|image: registry.example.invalid/sahara:.*|image: $image|" target/sahara-isolated.yaml | k apply -f -
+test "$(k get hpa sahara -o jsonpath='{.spec.scaleTargetRef.name}')" = sahara
+test "$(k get service sahara -o jsonpath='{.spec.selector.app\.kubernetes\.io/name}')" = sahara
 ready() {
   k wait --for="jsonpath={.status.readyReplicas}=$1" deployment/sahara --timeout=360s
   k rollout status deployment/sahara --timeout=360s
 }
 ready 3
+k rollout status deployment/sahara-worker --timeout=360s
+reply=$(k exec deployment/sahara-worker -- wget -S -O /dev/null http://127.0.0.1:8080/api/mail 2>&1 || true)
+grep -q '404' <<< "$reply"
+
+# Keep the public service online while every worker is stopped.
+k scale deployment/sahara-worker --replicas=0
+workers() { k get pods -l app.kubernetes.io/name=sahara-worker -o name; }
+for attempt in {1..60}; do
+  remaining=$(workers)
+  [[ -z "$remaining" ]] && break
+  sleep 2
+done
+test -z "$remaining"
+k exec deployment/sahara -- wget -qO- http://sahara/api/mail
+sql() { docker compose exec -T db psql -U sahara -d sahara -v ON_ERROR_STOP=1 -XqAt "$@"; }
+sql <<'SQL'
+INSERT INTO supplies(item,label,site,position,total)
+VALUES('MEAL','Replica drill','Depot','POINT(77 25)'::geography,5);
+WITH fixture AS (
+    INSERT INTO requests(label,site,position,item,quantity,radius_km,priority)
+    VALUES ('Replica drill','Test','POINT(77 25)'::geography,'MEAL',2,2,'NORMAL') RETURNING id
+)
+INSERT INTO match_queue(request_id) SELECT id FROM fixture;
+SQL
+sleep 3
+test "$(sql -c 'SELECT count(*) FROM match_queue')" = 1
+k scale deployment/sahara-worker --replicas=2
+k rollout status deployment/sahara-worker --timeout=360s
+for attempt in {1..30}; do
+  [[ "$(sql -c 'SELECT reserved FROM supplies')" == 2 ]] && break
+  sleep 1
+done
+test "$(sql -c 'SELECT reserved FROM supplies')" = 2
+test "$(sql -c 'SELECT count(*) FROM allocations')" = 1
+result=$(sql < deploy/checks.sql)
+test -z "$result"
+
 # Exercise HPA reconciliation by raising the floor, independently of CPU metrics.
 k patch hpa sahara --type=merge -p '{"spec":{"minReplicas":4}}'
 ready 4

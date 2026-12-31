@@ -7,6 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="delivery.enabled",matchIfMissing=true)
 class PushDelivery {
     record Claim(long id,long device,int attempt,String fingerprint,String endpoint,boolean eligible) {}
     private final JdbcTemplate db;

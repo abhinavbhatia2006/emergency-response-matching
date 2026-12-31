@@ -7,6 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="delivery.enabled",matchIfMissing=true)
 class MailDelivery {
     private record Claim(long id,int attempt,String login,String purpose,String address,String secret,boolean eligible) {}
     private final MailGateway gateway;

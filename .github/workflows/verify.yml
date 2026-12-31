@@ -48,7 +48,7 @@ jobs:
       - name: Check release references
         run: |
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          grep -Fxq "    newTag: $version" deploy/kubernetes/kustomization.yaml
+          grep -Fxq "    newTag: $version" deploy/kubernetes/base/kustomization.yaml
           grep -Fq -- "--branch v$version --depth" docs/oracle.md
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -64,17 +64,24 @@ jobs:
       - working-directory: web
         run: npm ci && npm test && npm run build
       - run: ./mvnw -B -ntp verify
-      - run: kubectl kustomize deploy/kubernetes > target/sahara.yaml
+      - name: Render both deployment profiles and validate Prometheus rules
+        run: |
+          kubectl kustomize deploy/kubernetes > target/sahara.yaml
+          kubectl kustomize deploy/isolated > target/sahara-isolated.yaml
+          docker run --rm --network none --mount "type=bind,source=$PWD/deploy/alerts.yaml,target=/tmp/rules.yaml,readonly" \
+            --entrypoint promtool prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996 \
+            check rules /tmp/rules.yaml
       - name: Prepare release files
         run: |
           cd target
-          sha256sum sahara-*.jar sahara.yaml > SHA256SUMS
+          sha256sum sahara-*.jar sahara.yaml sahara-isolated.yaml > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sahara-service-${{ github.sha }}
           path: |
             target/sahara-*.jar
             target/sahara.yaml
+            target/sahara-isolated.yaml
             target/SHA256SUMS
           if-no-files-found: error
   acceptance:
@@ -134,5 +141,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *download
       - *runtime
-      - name: Verify deployment, scaling and pod replacement
+      - name: Verify worker recovery, web scaling and pod replacement
         run: bash scripts/cluster-test.sh
