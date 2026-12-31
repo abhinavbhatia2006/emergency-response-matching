@@ -18,6 +18,11 @@ class Api {
         this.ops = ops;
     }
 
+    @GetMapping("/requests/{id}/allocations")
+    List<Allocations.Part> parts(@PathVariable long id,@RequestParam long version) {
+        return records.parts(id,version);
+    }
+
     @GetMapping("/summary")
     Summary summary() { return records.summary(); }
 

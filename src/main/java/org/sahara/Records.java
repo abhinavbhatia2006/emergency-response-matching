@@ -33,8 +33,21 @@ class Records {
 
     static final RowMapper<Supply> SUPPLY = (r, i) -> new Supply(
         r.getLong("id"), Item.valueOf(r.getString("item")), r.getString("label"), location(r),
-        r.getInt("total"), r.getInt("reserved"), r.getInt("delivered"), r.getBoolean("active"),
-        r.getLong("version"), r.getTimestamp("created_at").toInstant());
+        r.getInt("total"), r.getInt("reserved"), r.getInt("delivered"), r.getBoolean("active") && (r.getTimestamp("expires_at")==null ||
+            r.getTimestamp("expires_at").toInstant().isAfter(java.time.Instant.now())),
+        r.getLong("version"), r.getTimestamp("created_at").toInstant(),
+        r.getTimestamp("expires_at")==null ? null : r.getTimestamp("expires_at").toInstant());
+
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,
+        isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    List<Allocations.Part> parts(long id,long version) {
+        if (job(id,false).version()!=version) throw Failure.conflict();
+        return db.query("""
+            SELECT s.*,ST_Y(s.position::geometry) lat,ST_X(s.position::geometry) lon,a.quantity,a.distance_m
+            FROM allocations a JOIN supplies s ON s.id=a.supply_id
+            WHERE a.request_id=? ORDER BY a.distance_m,s.id
+            """,(r,i)->new Allocations.Part(SUPPLY.mapRow(r,i),r.getInt("quantity"),r.getDouble("distance_m")),id);
+    }
 
     Job job(long id, boolean lock) {
         return db.query(REQUESTS + " WHERE id=?" + (lock ? " FOR UPDATE" : ""), JOB, id)
@@ -67,7 +80,7 @@ class Records {
         var args = new ArrayList<Object>();
         args.add(before);
         if (item != null) { sql += " AND item=?"; args.add(item.name()); }
-        if (available) sql += " AND active AND total>reserved+delivered";
+        if (available) sql += " AND active AND (expires_at IS NULL OR expires_at>now()) AND total>reserved+delivered";
         args.add(limit);
         return db.query(sql + " ORDER BY id DESC LIMIT ?", SUPPLY, args.toArray());
     }
@@ -98,7 +111,7 @@ class Records {
                    count(*) FILTER (WHERE state='DISPATCHED'),
                    (SELECT count(*) FROM requests WHERE state='DELIVERED'
                      AND updated_at>=date_trunc('day',now(),'UTC')),
-                   (SELECT count(*) FROM supplies WHERE active AND total>reserved+delivered),
+                   (SELECT count(*) FROM supplies WHERE active AND (expires_at IS NULL OR expires_at>now()) AND total>reserved+delivered),
                    count(*) FILTER (WHERE state='WAITING' AND created_at<now()-interval '15 minutes'),
                    count(*) FILTER (WHERE state='RESERVED' AND updated_at<now()-interval '30 minutes'),
                    (SELECT count(*) FROM submissions WHERE decision='PENDING')

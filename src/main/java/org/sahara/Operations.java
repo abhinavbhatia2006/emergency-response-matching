@@ -59,11 +59,12 @@ class Operations {
     Supply offer(String actor, UUID key, Offer input) {
         long id = once(actor, key, input, () -> {
             Location p = input.location();
+            input.checkCutoff();
             long created = db.queryForObject("""
-                INSERT INTO supplies(item,label,site,position,total)
-                VALUES(?,?,?,ST_SetSRID(ST_MakePoint(?,?),4326)::geography,?) RETURNING id
+                INSERT INTO supplies(item,label,site,position,total,expires_at)
+                VALUES(?,?,?,ST_SetSRID(ST_MakePoint(?,?),4326)::geography,?,?) RETURNING id
                 """, Long.class, input.item().name(), input.label().strip(), p.site().strip(),
-                p.lon(), p.lat(), input.total());
+                p.lon(), p.lat(), input.total(),input.expiresAt()==null?null:java.sql.Timestamp.from(input.expiresAt()));
             records.event(actor, "LISTED", null, created, input.label().strip());
             wake(created);
             return created;
@@ -74,10 +75,12 @@ class Operations {
     Supply adjust(String actor, long id, Adjustment input) {
         int changed = db.update("""
             UPDATE supplies SET active=?,total=?,version=version+1
-             WHERE id=? AND version=? AND reserved+delivered<=?
+             WHERE id=? AND version=? AND reserved+delivered<=? AND (expires_at IS NULL OR expires_at>clock_timestamp())
             """, input.active(), input.total(), id, input.version(), input.total());
         if (changed == 0) {
             var current = records.supply(id);
+            if (current.expiresAt()!=null && !current.expiresAt().isAfter(java.time.Instant.now()))
+                throw new Failure(409,"The pickup deadline has passed. Submit a new offer.");
             if (current.version() != input.version()) throw Failure.conflict();
             throw new Failure(409, "Total cannot fall below reserved plus delivered units.");
         }
@@ -94,7 +97,7 @@ class Operations {
               SELECT q.request_id FROM supplies s JOIN requests r ON r.item=s.item
               JOIN match_queue q ON r.id=q.request_id
               WHERE s.id=? AND r.state='WAITING' AND q.due_at>now() AND q.blocked_at IS NULL AND q.faults=0
-                AND s.total>s.reserved+s.delivered
+                AND (s.expires_at IS NULL OR s.expires_at>now()) AND s.total>s.reserved+s.delivered
                 AND (r.item NOT IN ('BED_NIGHT','PASSENGER_SEAT') OR r.quantity<=s.total-s.reserved-s.delivered)
                 AND ST_DWithin(r.position,s.position,250000,false)
                 AND ST_DWithin(r.position,s.position,r.radius_km*1000,false)

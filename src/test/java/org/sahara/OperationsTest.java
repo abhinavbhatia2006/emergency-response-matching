@@ -802,4 +802,26 @@ class OperationsTest {
             source.destroy();
         }
     }
+
+
+    @Test
+    void stockCutoffIsCheckedAtIntakeMatchingAndDispatch() throws Exception {
+        signIn();
+        String offer="""
+            {"label":"Today","item":"MEAL","total":5,"location":{"site":"A","lat":28.6,"lon":77.2},"expiresAt":"%s"}
+            """;
+        assertEquals(400,call("supplies",offer.formatted("2020-01-01T00:00:00Z"),true).statusCode());
+        assertEquals(200,call("supplies",offer.formatted("2099-01-01T00:00:00Z"),true).statusCode());
+        var first=request(2,Priority.HIGH);
+        assertEquals(Matcher.Outcome.RESERVED,matcher.one());
+        db.update("UPDATE supplies SET expires_at=now()-interval '1 second'");
+        assertEquals(0,records.summary().availableSites());
+        assertEquals("[]",call("supplies?available=true",null,false).body());
+        var held=records.job(first.id(),false);
+        assertThrows(Failure.class,()->change(held,Action.DISPATCH));
+        change(held,Action.RELEASE);
+        request(1,Priority.URGENT);
+        assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
+        assertEquals(0,db.queryForObject("SELECT reserved FROM supplies",Integer.class));
+    }
 }

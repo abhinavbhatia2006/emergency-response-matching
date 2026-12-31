@@ -28,7 +28,16 @@ final class Model {
                   @Min(1) @Max(250) int radiusKm, @NotNull Priority priority) implements Form {}
 
     record Offer(@NotNull Item item, @NotBlank @Size(max=80) String label,
-                 @NotNull @Valid Location location, @Min(1) @Max(1000000) int total) implements Form {}
+                 @NotNull @Valid Location location, @Min(1) @Max(1000000) int total,
+                 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                 Instant expiresAt) implements Form {
+        Offer(Item item,String label,Location location,int total) { this(item,label,location,total,null); }
+
+        void checkCutoff() {
+            if (expiresAt!=null && !expiresAt.isAfter(Instant.now()))
+                throw new Failure(400,"The pickup deadline has passed. Submit a new offer.");
+        }
+    }
 
     record Transition(@NotNull @PositiveOrZero Long version, @NotNull Action action,
                       @Size(max=240) String reason) {}
@@ -41,7 +50,7 @@ final class Model {
                Instant createdAt, Instant updatedAt) {}
 
     record Supply(long id, Item item, String label, Location location, int total, int reserved,
-                  int delivered, boolean active, long version, Instant createdAt) {}
+                  int delivered, boolean active, long version, Instant createdAt, Instant expiresAt) {}
 
     record Event(long id, Instant occurredAt, String actor, String action,
                  Long requestId, Long supplyId, String detail) {}

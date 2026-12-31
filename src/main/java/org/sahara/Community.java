@@ -25,7 +25,7 @@ class Community {
     record Cancel(@NotNull @PositiveOrZero Long version, @NotBlank @Size(max=200) String reason) {}
 
     private static final String SELECT = """
-        SELECT c.*,r.state,coalesce(r.version,s.version) version,s.total,s.reserved,s.delivered,s.active
+        SELECT c.*,r.state,coalesce(r.version,s.version) version,s.total,s.reserved,s.delivered,s.active AND (s.expires_at IS NULL OR s.expires_at>now()) AS active
           FROM submissions c LEFT JOIN requests r ON c.request_id=r.id LEFT JOIN supplies s ON c.supply_id=s.id
         """;
 
@@ -102,6 +102,7 @@ class Community {
                 return new Receipt(r.getLong(1));
             },payload,kind,owner,key);
         if (!prior.isEmpty()) return prior.getFirst();
+        if (input.body() instanceof Offer offer) offer.checkCutoff();
         if (db.queryForObject("SELECT count(*) FROM submissions WHERE owner=? AND decision='PENDING'",
                 Long.class,owner)>=20) throw new Failure(429,"Wait for review of existing submissions.");
         long id = db.queryForObject("""

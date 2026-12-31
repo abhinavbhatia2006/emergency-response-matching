@@ -51,6 +51,8 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
   const [action, setAction] = useState('')
   const { busy, alert, submit } = useSubmit()
   const { body, decision, supplyId, requestId, state } = card
+  const deadline = 'expiresAt' in body && body.expiresAt ? new Date(body.expiresAt) : undefined
+  const expired = !!deadline && deadline.getTime() <= Date.now()
   const stock = card.total - card.reserved - card.delivered
   function close() {
     setAction('')
@@ -65,7 +67,9 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
         {state ? (
           <Badge value={state} />
         ) : supplyId ? (
-          <Badge value={card.active ? (stock > 0 ? 'ACTIVE' : 'EMPTY') : 'PAUSED'} />
+          <Badge
+            value={expired ? 'EXPIRED' : card.active ? (stock > 0 ? 'ACTIVE' : 'EMPTY') : 'PAUSED'}
+          />
         ) : (
           <b>{decisions[decision]}</b>
         )}
@@ -80,6 +84,7 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
         {'priority' in body ? ' · ' + priorities[body.priority] + ' · ' + body.radiusKm + ' km' : ''}
       </p>
       <p>{body.location.site}</p>
+      {deadline && <p>Pickup deadline · {deadline.toLocaleString()}</p>}
       <details>
         <summary>Location and callback details</summary>
         <p>
@@ -92,14 +97,14 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
       {requestId && <small>Request {code({ kind: 'requests', id: requestId })}</small>}
       {supplyId && (
         <p>
-          {code({ kind: 'supplies', id: supplyId })} · {stock} available · {card.reserved} reserved ·{' '}
-          {card.delivered} delivered
+          {code({ kind: 'supplies', id: supplyId })} · {expired ? 0 : stock} available · {card.reserved}{' '}
+          reserved · {card.delivered} delivered
         </p>
       )}
       <div className="actions">
         {review ? (
           <>
-            <button className="primary" onClick={() => setAction('Approve')}>
+            <button className="primary" disabled={expired} onClick={() => setAction('Approve')}>
               Approve
             </button>
             <button onClick={() => setAction('Decline')}>Decline</button>
@@ -110,7 +115,9 @@ function Submission({ card, review, refresh }: { card: Card; review: boolean; re
             {(state === 'WAITING' || state === 'RESERVED') && (
               <button onClick={() => setAction('Cancel request')}>Cancel request</button>
             )}
-            {supplyId && <button onClick={() => setAction('Manage inventory')}>Manage inventory</button>}
+            {supplyId && !expired && (
+              <button onClick={() => setAction('Manage inventory')}>Manage inventory</button>
+            )}
           </>
         )}
       </div>

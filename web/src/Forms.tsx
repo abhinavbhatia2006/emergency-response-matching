@@ -388,7 +388,10 @@ export function Intake({
           item: d.item,
           location: { site: d.site.trim(), lat: +d.lat, lon: +d.lon },
           ...(supply
-            ? { total: +d.quantity }
+            ? {
+                total: +d.quantity,
+                expiresAt: d.deadline ? new Date(d.deadline).toISOString() : undefined,
+              }
             : { quantity: +d.quantity, priority: d.priority, radiusKm: +d.radius }),
         }
         const input = community ? { body, contact: d.contact.trim() } : body
@@ -431,6 +434,13 @@ export function Intake({
           />
         </label>
       </div>
+      {supply && (
+        <label>
+          Pickup deadline (optional, local time)
+          <input type="datetime-local" name="deadline" />
+          <small>Expired offers cannot be reserved or dispatched.</small>
+        </label>
+      )}
       {!supply && (
         <div className="pair">
           <label>
