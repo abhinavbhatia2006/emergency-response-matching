@@ -34,6 +34,10 @@ class Security {
         }
     }
 
+    static boolean enroll(boolean secure,String role,boolean configured) {
+        return secure && !configured && ("ADMIN".equals(role) || "DISPATCHER".equals(role));
+    }
+
     @Bean
     BCryptPasswordEncoder encoder() {
         return new BCryptPasswordEncoder(12);
@@ -41,7 +45,9 @@ class Security {
 
     @Bean
     SecurityFilterChain chain(HttpSecurity http, JdbcTemplate db,
-                               @Value("${SAHARA_METRICS_TOKEN:}") String scrapeToken) throws Exception {
+                               @Value("${SAHARA_METRICS_TOKEN:}") String scrapeToken,
+                               @Value("${sahara.secure-cookies}") boolean secure,
+                               @Value("${AUTH_CONCURRENCY:8}") int authConcurrency) throws Exception {
         return http.sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .formLogin(c -> c.disable()).httpBasic(c -> c.disable()).logout(c -> c.disable())
             .requestCache(c -> c.disable())
@@ -57,7 +63,10 @@ class Security {
                 .requestMatchers(HttpMethod.GET,"/api/mail").permitAll()
                 .requestMatchers(HttpMethod.GET,"/actuator/prometheus").hasAnyRole("ADMIN","METRICS")
                 .requestMatchers("/api/team/**").hasRole("ADMIN")
-                .requestMatchers("/api/session", "/api/password", "/api/maps", "/api/account/**").authenticated()
+                .requestMatchers("/api/session","/api/password","/api/account/protection",
+                    "/api/account/authenticator","/api/account/authenticator/confirm").authenticated()
+                .requestMatchers("/api/maps","/api/account/**")
+                    .hasAnyRole("ADMIN","DISPATCHER","OBSERVER","REQUESTER","PROVIDER")
                 .requestMatchers("/api/mine/requests/**").hasRole("REQUESTER")
                 .requestMatchers("/api/mine/supplies/**").hasRole("PROVIDER")
                 .requestMatchers("/api/mine/**").hasAnyRole("REQUESTER","PROVIDER")
@@ -65,14 +74,19 @@ class Security {
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole("ADMIN","DISPATCHER","OBSERVER")
                 .requestMatchers(HttpMethod.POST, "/api/**").hasAnyRole("ADMIN","DISPATCHER")
                 .anyRequest().denyAll())
-            .addFilterBefore(new SessionFilter(db,scrapeToken), AnonymousAuthenticationFilter.class)
+            .addFilterBefore(new SessionFilter(db,scrapeToken,secure,authConcurrency), AnonymousAuthenticationFilter.class)
             .build();
     }
 
     private static class SessionFilter extends OncePerRequestFilter {
         private final JdbcTemplate db;
         private final byte[] metrics;
-        SessionFilter(JdbcTemplate db,String scrapeToken) {
+        private final boolean secure;
+        private final java.util.concurrent.Semaphore authSlots;
+        SessionFilter(JdbcTemplate db,String scrapeToken,boolean secure,int limit) {
+            if (limit<1 || limit>128) throw new IllegalArgumentException("Invalid authentication capacity");
+            this.authSlots=new java.util.concurrent.Semaphore(limit);
+            this.secure=secure;
             this.db = db;
             if (!scrapeToken.isEmpty() && !scrapeToken.matches("[a-zA-Z0-9_-]{32,128}"))
                 throw new IllegalArgumentException("Invalid metrics token format");
@@ -82,6 +96,32 @@ class Security {
         @Override
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                         FilterChain chain) throws IOException, ServletException {
+            String path=request.getServletPath();
+            if (path.startsWith("/api/")) {
+                response.setHeader("Sahara-API-Version","1");
+                String version=request.getHeader("Sahara-API-Version");
+                if (version!=null && !"1".equals(version)) {
+                    response.setStatus(406);
+                    return;
+                }
+            }
+            boolean bounded="POST".equals(request.getMethod()) &&
+                (path.startsWith("/api/account/") || Set.of("/api/session","/api/register","/api/password",
+                    "/api/team","/api/recover","/api/forgot").contains(path));
+            if (bounded && !authSlots.tryAcquire()) {
+                response.setHeader("Retry-After","2");
+                response.setStatus(503);
+                return;
+            }
+            try {
+                authenticate(request,response,chain);
+            } finally {
+                if (bounded) authSlots.release();
+            }
+        }
+
+        private void authenticate(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
+                throws IOException,ServletException {
             if (!request.getMethod().equals("GET") && !"1".equals(request.getHeader("X-Sahara"))) {
                 response.setStatus(403);
                 return;
@@ -115,11 +155,13 @@ class Security {
                 for (Cookie c : request.getCookies()) {
                     if (!COOKIE.equals(c.getName())) continue;
                     db.query("""
-                        SELECT o.login,o.role FROM sessions s JOIN operators o USING(login)
+                        SELECT o.login,o.role,a.login IS NOT NULL FROM sessions s JOIN operators o USING(login)
+                        LEFT JOIN authenticators a ON a.login=o.login AND a.pending_until IS NULL
                         WHERE digest=? AND expires_at>now() AND o.enabled
                         """, (org.springframework.jdbc.core.RowCallbackHandler) r -> {
+                            String role=enroll(secure,r.getString(2),r.getBoolean(3))?"ENROLL":r.getString(2);
                             var token = UsernamePasswordAuthenticationToken.authenticated(
-                                r.getString(1), null, List.of(new SimpleGrantedAuthority("ROLE_"+r.getString(2))));
+                                r.getString(1), null, List.of(new SimpleGrantedAuthority("ROLE_"+role)));
                             SecurityContextHolder.getContext().setAuthentication(token);
                         }, digest(c.getValue()));
                     break;

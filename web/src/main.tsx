@@ -23,7 +23,7 @@ import './style.css'
 import { Portal, Board } from './Community'
 import { Coverage } from './Map'
 
-import { Protection } from './Protection'
+import { Protection, Settings } from './Protection'
 import { Reports } from './Reports'
 
 const pages = {
@@ -648,6 +648,25 @@ function App() {
       <div className="loading">
         <Brand />
       </div>
+    )
+  if (user?.enrollmentRequired)
+    return (
+      <main className="login">
+        <section>
+          <Brand />
+          <h1>Protect your account</h1>
+          <p>Set up an authenticator before opening the dispatch workspace.</p>
+          <Settings enrollment />
+          <button
+            onClick={async () => {
+              await api('session', null)
+              leave()
+            }}
+          >
+            Sign out
+          </button>
+        </section>
+      </main>
     )
   if (user?.role === 'REQUESTER' || user?.role === 'PROVIDER')
     return <Portal user={user} leave={leave} />

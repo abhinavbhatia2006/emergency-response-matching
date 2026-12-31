@@ -20,6 +20,7 @@ export type User = {
   login: string
   role: 'ADMIN' | 'DISPATCHER' | 'OBSERVER' | 'REQUESTER' | 'PROVIDER'
   enabled: boolean
+  enrollmentRequired?: boolean
 }
 export type Point = { lat: number; lon: number }
 export type Entry = {

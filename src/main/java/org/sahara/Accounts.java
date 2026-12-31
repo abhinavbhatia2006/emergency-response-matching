@@ -21,7 +21,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 class Accounts implements ApplicationRunner {
-    record User(String login, Role role, boolean enabled) {}
+    record User(String login, Role role, boolean enabled, boolean enrollmentRequired) {
+        User(String login,Role role,boolean enabled) { this(login,role,enabled,false); }
+    }
     record Credentials(@NotBlank @Size(max=40) String login, @NotBlank @Size(max=64) String password, @Size(max=64) String code) {}
     record NewUser(@NotNull @Pattern(regexp="[a-z][a-z0-9._-]{2,39}") String login,
                    @NotNull @Size(min=14,max=64) String password, @NotNull Role role) {}
@@ -73,8 +75,11 @@ class Accounts implements ApplicationRunner {
     }
 
     private User user(String login) {
-        return db.queryForObject("SELECT login,role,enabled FROM operators WHERE login=?",
-            (r,i) -> new User(r.getString(1), Role.valueOf(r.getString(2)), r.getBoolean(3)), login);
+        return db.queryForObject("""
+            SELECT login,role,enabled,EXISTS(SELECT FROM authenticators a
+                WHERE a.login=o.login AND pending_until IS NULL) FROM operators o WHERE login=?
+            """,(r,i)->new User(login,Role.valueOf(r.getString(2)),r.getBoolean(3),
+                Security.enroll(secure,r.getString(2),r.getBoolean(4))),login);
     }
 
     @GetMapping("/session")
