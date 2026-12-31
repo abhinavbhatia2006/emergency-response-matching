@@ -31,8 +31,13 @@ class Matcher {
         record Work(long id,boolean routed) {}
         var ready = db.query("""
             WITH due AS MATERIALIZED (
-                SELECT request_id FROM match_queue WHERE due_at<=now() AND blocked_at IS NULL
-                ORDER BY due_at,request_id LIMIT 128
+                SELECT q.request_id
+                FROM (VALUES ('NORMAL'),('HIGH'),('URGENT')) AS lane(priority)
+                CROSS JOIN LATERAL (
+                    SELECT request_id FROM match_queue
+                    WHERE priority=lane.priority AND due_at<=now() AND blocked_at IS NULL
+                    ORDER BY due_at,request_id LIMIT 48
+                ) q
             ), chosen AS MATERIALIZED (
                 SELECT r.id FROM due JOIN requests r ON r.id=due.request_id
                 WHERE r.state='WAITING'

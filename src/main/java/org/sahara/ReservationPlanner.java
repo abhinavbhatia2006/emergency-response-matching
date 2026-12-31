@@ -53,6 +53,14 @@ class ReservationPlanner {
     // Caller holds the request lock and a savepoint. Keep the write cost bounded
     // across one to four locked lots and verify that every allocation was posted.
     boolean reserve(long id,boolean routed) {
+        return reserve(id,routed,Model.State.WAITING);
+    }
+
+    boolean replace(long id) {
+        return reserve(id,true,Model.State.RESERVED);
+    }
+
+    private boolean reserve(long id,boolean routed,Model.State expected) {
         var sites=candidates(id,false,routed);
         var picks=plan(sites.isEmpty()?candidates(id,true,routed):sites);
         if (picks.isEmpty()) return false;
@@ -72,11 +80,11 @@ class ReservationPlanner {
                 SELECT 'system','RESERVED',request_id,supply_id,quantity||' units' FROM parts RETURNING id
             ), changed AS (
                 UPDATE requests SET state='RESERVED',supply_id=?,distance_m=?,updated_at=now(),version=version+1
-                WHERE id=? AND state='WAITING' RETURNING id
+                WHERE id=? AND state=? RETURNING id
             )
             SELECT count(*) FROM journal CROSS JOIN changed
             """,Integer.class,ids.toArray(Long[]::new),picks.stream().map(Pickup::units).toArray(Integer[]::new),
-            picks.stream().map(Pickup::metres).toArray(Double[]::new),id,first.id(),first.metres(),id);
+            picks.stream().map(Pickup::metres).toArray(Double[]::new),id,first.id(),first.metres(),id,expected.name());
         if (posted!=picks.size()) throw new DataIntegrityViolationException("Incomplete pickup plan");
         inbox.publish("RESERVED",null,id,ids);
         return true;

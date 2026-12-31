@@ -17,8 +17,11 @@ class Operations {
     private final TravelEstimates estimates;
     private final ObjectMapper json;
     private final Allocations allocations;
+    private final ReservationPlanner planner;
 
-    Operations(JdbcTemplate db, Records records, ObjectMapper json, Allocations allocations, Inbox inbox, TravelEstimates estimates) {
+    Operations(JdbcTemplate db, Records records, ObjectMapper json, Allocations allocations, Inbox inbox, TravelEstimates estimates,
+               ReservationPlanner planner) {
+        this.planner=planner;
         this.estimates=estimates;
         this.inbox=inbox;
         this.allocations=allocations;
@@ -115,6 +118,11 @@ class Operations {
         String reason = input.reason() == null ? "" : input.reason().strip();
         var sites=job.supplyId()==null ? java.util.List.<Long>of() : allocations.lock(job,input.action());
         State next = switch (input.action()) {
+            case SWAP -> {
+                require(job.state()==State.RESERVED);
+                if (reason.isBlank()) throw new Failure(400,"A reason is required.");
+                yield State.RESERVED;
+            }
             case DISPATCH -> {
                 require(job.state() == State.RESERVED);
                 yield State.DISPATCHED;
@@ -137,6 +145,7 @@ class Operations {
                 yield release ? State.WAITING : State.CANCELLED;
             }
         };
+        if (next==State.RESERVED) return swap(actor,job,sites,reason);
         if (job.supplyId()!=null && next!=State.DISPATCHED) {
             for (long site : allocations.settle(job,next)) {
                 if (next!=State.DELIVERED) wake(site);
@@ -152,6 +161,20 @@ class Operations {
         inbox.publish(action,null,id,sites);
         for (long site:sites) records.event(actor,action,id,site,reason);
         return records.job(id, false);
+    }
+
+    // Keep the request and original supply locks until the replacement commits.
+    private Job swap(String actor, Job job, java.util.List<Long> sites, String reason) {
+        allocations.settle(job,State.WAITING);
+        if (!planner.replace(job.id())) {
+            throw new Failure(409,"No complete alternative available. Original reservation kept.");
+        }
+        for (long site:sites) {
+            records.event(actor,"SWAPPED",job.id(),site,reason);
+            wake(site);
+        }
+        inbox.publish("SWAPPED",null,null,sites);
+        return records.job(job.id(),false);
     }
 
     private static void require(boolean valid) {

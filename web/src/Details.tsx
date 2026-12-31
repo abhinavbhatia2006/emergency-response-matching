@@ -71,7 +71,8 @@ const verbs: Record<string, string> = {
   RETURN: 'Confirm return',
   DISPATCH: 'Confirm dispatch',
   DELIVER: 'Confirm delivery',
-  RELEASE: 'Find another supply',
+  SWAP: 'Switch suppliers',
+  RELEASE: 'Release and requeue',
   CANCEL: 'Cancel request',
 }
 const descriptions: Record<string, string> = {
@@ -82,6 +83,7 @@ const descriptions: Record<string, string> = {
     'Verify the route and collection with every provider. Confirm only when all goods leave together.',
   DELIVER:
     'Confirm receipt at the destination. This will consume the reserved units and close the request.',
+  SWAP: 'Confirm that nothing has left the current suppliers. Switch all sources only if other suppliers can cover the entire request. Otherwise keep the reservation.',
   RELEASE:
     'This returns the reservation and excludes all current sources from future matches for this request.',
   CANCEL: 'This permanently closes the request and returns any reserved units.',
@@ -294,12 +296,12 @@ export function Details({
                       </label>
                     )}
                     <label>
-                      {['RELEASE', 'CANCEL', 'RETURN', 'PRIORITY'].includes(action)
+                      {['SWAP', 'RELEASE', 'CANCEL', 'RETURN', 'PRIORITY'].includes(action)
                         ? 'Reason'
                         : 'Handoff note (optional)'}
                       <input
                         name="reason"
-                        required={['RELEASE', 'CANCEL', 'RETURN', 'PRIORITY'].includes(action)}
+                        required={['SWAP', 'RELEASE', 'CANCEL', 'RETURN', 'PRIORITY'].includes(action)}
                         maxLength={action === 'PRIORITY' ? 200 : 240}
                       />
                     </label>

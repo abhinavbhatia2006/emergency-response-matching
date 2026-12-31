@@ -1,5 +1,10 @@
 # Release history
 
+## 1.13.0
+
+- Give each priority a bounded queue window and preserve aging across priorities.
+- Allow dispatchers to switch a reservation to alternative sources in one transaction.
+
 ## 1.12.0
 
 - Offer separate Kubernetes web and worker pools with shared release images and independent scaling.
