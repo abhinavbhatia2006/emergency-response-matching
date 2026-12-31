@@ -1,5 +1,10 @@
 # Release history
 
+## 1.15.0
+
+- Require a writable PostgreSQL primary for readiness and return 503 on transient database outages.
+- Verify application recovery across a writer restart and record query plans on a synthetic backlog.
+
 ## 1.14.0
 
 - Give mail and browser delivery attempts unique ownership and expose aggregate queue health.

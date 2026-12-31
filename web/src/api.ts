@@ -44,6 +44,7 @@ export async function api<T>(path: string, body?: unknown, key?: string): Promis
             404: 'Record not found.',
             409: 'The record changed. Refresh and try again.',
             429: 'Please wait a minute before trying again.',
+            503: 'Service temporarily unavailable. Check the record before retrying a change.',
           } as Record<number, string>
         )[response.status] ||
         'Service unavailable. Try again.',

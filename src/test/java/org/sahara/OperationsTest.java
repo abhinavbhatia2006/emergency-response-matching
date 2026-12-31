@@ -1124,4 +1124,37 @@ class OperationsTest {
         db.update("UPDATE login_limits SET reset_at=now()");
         assertNotNull(community.request(()->ADMIN,UUID.randomUUID(),form));
     }
+
+
+    @Autowired org.springframework.boot.health.actuate.endpoint.HealthEndpoint health;
+
+    @Test
+    void aReadOnlyConnectionCannotPassWriterReadiness() {
+        assertEquals("UP",health.healthForPath("readiness").getStatus().getCode());
+        tx.executeWithoutResult(status->{
+            db.execute("SET TRANSACTION READ ONLY");
+            assertEquals("DOWN",health.healthForPath("readiness").getStatus().getCode());
+            assertEquals("UP",health.healthForPath("liveness").getStatus().getCode());
+        });
+        assertEquals("UP",health.healthForPath("readiness").getStatus().getCode());
+    }
+
+    @Test
+    void poolExhaustionShedsSessionReadsAndRecoversWithoutRestart() throws Exception {
+        signIn();
+        var pool=Objects.requireNonNull(db.getDataSource()).unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        var held=new ArrayList<java.sql.Connection>();
+        try {
+            for (int i=0;i<pool.getMaximumPoolSize();i++) held.add(pool.getConnection());
+            var response=call("session",null,false);
+            assertEquals(503,response.statusCode());
+            assertTrue(response.headers().firstValue("retry-after").isPresent());
+            assertFalse(response.body().contains("jdbc"));
+            assertEquals(200,scrape("/actuator/health/liveness","unused").statusCode());
+            assertEquals(503,call("forgot","{\"login\":\"unknown\"}",true).statusCode());
+        } finally {
+            for (var connection:held) connection.close();
+        }
+        assertEquals(200,call("session",null,false).statusCode());
+    }
 }

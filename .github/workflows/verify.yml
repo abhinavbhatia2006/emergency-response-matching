@@ -64,6 +64,8 @@ jobs:
       - working-directory: web
         run: npm ci && npm test && npm run build
       - run: ./mvnw -B -ntp verify
+      - name: Profile matching, nearby inventory and reporting on synthetic data
+        run: docker exec -i ${{ job.services.postgres.id }} psql -X -U sahara -d sahara_test < scripts/query-profile.sql
       - name: Render both deployment profiles and validate Prometheus rules
         run: |
           kubectl kustomize deploy/kubernetes > target/sahara.yaml
@@ -110,6 +112,8 @@ jobs:
           docker compose up --wait -d
           result=$(docker compose exec -T db psql -qAt -U sahara -d sahara -v ON_ERROR_STOP=1 < deploy/checks.sql)
           test -z "$result"
+      - name: Verify recovery without restarting Sahara
+        run: SAHARA_DRILL=disposable bash scripts/writer-outage.sh
       - name: Rehearse standby promotion and point-in-time recovery
         run: |
           set -a

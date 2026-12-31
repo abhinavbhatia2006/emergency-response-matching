@@ -25,6 +25,16 @@ class Failure extends RuntimeException {
 
 @RestControllerAdvice
 class Errors {
+    @ExceptionHandler({org.springframework.dao.DataAccessResourceFailureException.class,
+        org.springframework.dao.TransientDataAccessException.class,
+        org.springframework.transaction.CannotCreateTransactionException.class})
+    org.springframework.http.ResponseEntity<ProblemDetail> unavailable() {
+        return org.springframework.http.ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .header("Retry-After","3")
+            .body(ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "Service temporarily unavailable. Check the record before retrying a change."));
+    }
+
     @ExceptionHandler(Failure.class)
     ProblemDetail handle(Failure ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.valueOf(ex.status), ex.getMessage());
