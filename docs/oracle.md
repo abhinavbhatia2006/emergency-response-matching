@@ -17,7 +17,7 @@ Oracle may reclaim idle instances. Check free allowances, VM health, disk space 
 On a new, dedicated Ubuntu VM, use a clean root-owned release directory. Substitute your real DNS name. Confirm the checked-out commit matches the verified tag before installation.
 
 ```sh
-sudo git clone --branch v1.8.0 --depth 1 https://github.com/abhinavbhatia2006/emergency-response-matching.git /opt/sahara
+sudo git clone --branch v1.9.0 --depth 1 https://github.com/abhinavbhatia2006/emergency-response-matching.git /opt/sahara
 cd /opt/sahara/deploy/oracle
 sudo git rev-parse HEAD
 sudo bash install.sh your-name.duckdns.org

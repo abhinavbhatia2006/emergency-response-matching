@@ -1,5 +1,10 @@
 # Release history
 
+## 1.9.0
+
+- Add HTTP correlation, structured logs, tracing, capacity dashboards and service alerts.
+- Test standby promotion and point-in-time recovery after a simulated writer failure.
+
 ## 1.8.0
 
 - Require second-factor enrollment for production administrators and dispatchers.

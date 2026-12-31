@@ -13,7 +13,10 @@ class Api {
     private final Records records;
     private final Operations ops;
 
-    Api(Records records, Operations ops) {
+    private final WorkloadSnapshot workload;
+
+    Api(Records records, Operations ops, WorkloadSnapshot workload) {
+        this.workload=workload;
         this.records = records;
         this.ops = ops;
     }
@@ -24,7 +27,7 @@ class Api {
     }
 
     @GetMapping("/summary")
-    Summary summary() { return records.summary(); }
+    Summary summary() { return workload.current(); }
 
     @GetMapping("/requests")
     List<Job> requests(@RequestParam(defaultValue="9223372036854775807") long before,

@@ -853,4 +853,21 @@ class OperationsTest {
             assertFalse(Security.enroll(false,role.name(),false));
         }
     }
+
+
+    @Test
+    void responseCorrelationAndDashboardCoalescing() throws Exception {
+        signIn();
+        var summary=call("summary",null,false);
+        assertTrue(summary.headers().firstValue("X-Trace-Id").orElse("").matches("[a-f0-9]{32}"));
+        assertEquals(200,call("summary",null,false).statusCode());
+        var metrics=scrape("/actuator/prometheus","local-test-scrape-token-00000000000000");
+        assertTrue(metrics.body().contains("sahara_summary_cache_hits_total"));
+        request(1,Priority.NORMAL);
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(4);
+        while (!call("summary",null,false).body().contains("\"waiting\":1")) {
+            if (System.nanoTime()>until) fail("Stale summary after refresh interval");
+            Thread.sleep(100);
+        }
+    }
 }
