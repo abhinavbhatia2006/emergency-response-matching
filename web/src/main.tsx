@@ -357,7 +357,9 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
               </button>
             </div>
           )}
-          {page === 'reports' && <Reports write={write} cycle={cycle} open={setModal} />}
+          {page === 'reports' && (
+            <Reports admin={user.role === 'ADMIN'} write={write} cycle={cycle} open={setModal} />
+          )}
           {page === 'review' && <Board mode="review" cycle={cycle} />}
           {page === 'pin' && <Coverage open={setModal} cycle={cycle} />}
           {page !== 'review' && !data && !error && <p role="status">Loading records…</p>}

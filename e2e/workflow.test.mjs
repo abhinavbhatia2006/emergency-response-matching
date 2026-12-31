@@ -47,6 +47,7 @@ test('dispatch a new request across desktop and mobile layouts', { timeout: 9000
   await button('Close').click()
   await button('Reports').click()
   await page.getByText('Demand by intake date').waitFor()
+  await page.getByText('Notification delivery').waitFor()
   await button('Overview').click()
   const key = randomUUID().slice(0, 6)
   const label = 'Field station ' + key

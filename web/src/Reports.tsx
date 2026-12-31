@@ -3,6 +3,7 @@ import { api, message } from './api'
 import { code, items, type Selection } from './domain'
 import { useSubmit } from './Forms'
 
+type Delivery = { channel: 'MAIL' | 'PUSH'; ready: number; parked: number; retryable: number }
 type Blocked = { requestId: number; since: string; failures: number }
 type Demand = {
   day: string
@@ -15,10 +16,12 @@ type Demand = {
 }
 
 export function Reports({
+  admin,
   write,
   cycle,
   open,
 }: {
+  admin: boolean
   write: boolean
   cycle: number
   open: (selection: Selection) => void
@@ -27,17 +30,22 @@ export function Reports({
   const [blocked, setBlocked] = useState<Blocked[]>([])
   const [report, setReport] = useState<Demand[]>()
   const [error, setError] = useState('')
-  const { busy, alert, run } = useSubmit()
+  const [deliveries, setDeliveries] = useState<Delivery[]>([])
+  const [notice, setNotice] = useState('')
+  const [reload, setReload] = useState(0)
+  const { busy, alert, run, submit } = useSubmit()
   useEffect(() => {
     let current = true
     setReport(undefined)
     Promise.all([
       api<Blocked[]>('operations/blocked'),
+      api<Delivery[]>('operations/deliveries'),
       api<Demand[]>('operations/demand?days=' + period),
     ])
-      .then(([jobs, rows]) => {
+      .then(([jobs, delivery, rows]) => {
         if (current) {
           setBlocked(jobs)
+          setDeliveries(delivery)
           setReport(rows)
           setError('')
         }
@@ -48,7 +56,7 @@ export function Reports({
     return () => {
       current = false
     }
-  }, [period, cycle])
+  }, [period, cycle, reload])
   return (
     <>
       {error && (
@@ -57,6 +65,49 @@ export function Reports({
         </p>
       )}
       {alert}
+      {deliveries.length > 0 && (
+        <section className="panel split">
+          <h2>Notification delivery</h2>
+          {notice && <p role="status">{notice}</p>}
+          {deliveries.map((d) => (
+            <div key={d.channel}>
+              <div className="row">
+                <strong>{d.channel === 'MAIL' ? 'Email' : 'Browser alerts'}</strong>
+                <span>
+                  {d.ready} ready · {d.parked} stopped · {d.retryable} eligible for retry
+                </span>
+              </div>
+              {admin && d.retryable > 0 && (
+                <form
+                  onSubmit={submit(async ({ reason }) => {
+                    setNotice('')
+                    const count = await api<number>('team/deliveries/' + d.channel + '/retry', {
+                      reason,
+                    })
+                    setNotice('Queued for another attempt: ' + count)
+                    setReload((v) => v + 1)
+                  })}
+                >
+                  <p>
+                    Check the provider first. A retry may send a duplicate. Each message can be restarted
+                    once.
+                  </p>
+                  <label>
+                    Reason for retry
+                    <input
+                      name="reason"
+                      maxLength={160}
+                      required
+                      placeholder="Describe the fix without personal details"
+                    />
+                  </label>
+                  <button disabled={busy}>Retry up to {Math.min(d.retryable, 50)} messages</button>
+                </form>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
       {blocked.length > 0 && (
         <section className="panel split">
           <h2>Matching stopped</h2>

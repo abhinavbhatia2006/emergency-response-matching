@@ -1,5 +1,10 @@
 # Release history
 
+## 1.14.0
+
+- Give mail and browser delivery attempts unique ownership and expose aggregate queue health.
+- Add audited, one-time retries for unexpired parked messages and limit new submissions across withdrawals.
+
 ## 1.13.0
 
 - Give each priority a bounded queue window and preserve aging across priorities.
