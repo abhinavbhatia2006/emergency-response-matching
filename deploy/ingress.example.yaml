@@ -18,6 +18,9 @@ spec:
                 name: sahara
                 port:
                   name: http
+          - path: /alerts.js
+            pathType: Exact
+            backend: *service
           - path: /index.html
             pathType: Exact
             backend: *service

@@ -15,6 +15,7 @@ class Telemetry {
     private final AtomicLong blocked;
     private final AtomicLong mailReady;
     private final AtomicLong mailParked;
+    private final AtomicLong urgent;
     private final AtomicLong sampled;
 
     Telemetry(JdbcTemplate db, MeterRegistry registry) {
@@ -24,6 +25,7 @@ class Telemetry {
         blocked = registry.gauge("sahara.queue.blocked",new AtomicLong());
         mailReady = registry.gauge("sahara.mail.ready",new AtomicLong());
         mailParked = registry.gauge("sahara.mail.parked",new AtomicLong());
+        urgent = registry.gauge("sahara.urgent.overdue",new AtomicLong());
         sampled = registry.gauge("sahara.telemetry.timestamp.seconds",new AtomicLong());
         reviews = registry.gauge("sahara.review.pending",new AtomicLong());
     }
@@ -36,7 +38,9 @@ class Telemetry {
                    (SELECT count(*) FROM match_queue WHERE blocked_at IS NOT NULL),
                    (SELECT count(*) FROM mail_queue WHERE NOT parked AND due_at<=now() AND expires_at>now()),
                    (SELECT count(*) FROM mail_queue WHERE parked AND expires_at>now()),
-                   floor(extract(epoch FROM now()))::bigint
+                   floor(extract(epoch FROM now()))::bigint,
+                   (SELECT count(*) FROM requests WHERE state='WAITING' AND priority='URGENT'
+                    AND created_at < now()-interval '15 minutes')
               FROM match_queue WHERE due_at<=now() AND blocked_at IS NULL
             """, (org.springframework.jdbc.core.RowCallbackHandler) r -> {
                 due.set(r.getLong(1));
@@ -46,6 +50,7 @@ class Telemetry {
                 mailReady.set(r.getLong(5));
                 mailParked.set(r.getLong(6));
                 sampled.set(r.getLong(7));
+                urgent.set(r.getLong(8));
             });
     }
 }

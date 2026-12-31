@@ -58,7 +58,7 @@ class Security {
             .exceptionHandling(c -> c.authenticationEntryPoint((req,res,e) -> res.setStatus(401)))
             .authorizeHttpRequests(c -> c
                 .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
-                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/alerts.js", "/assets/**", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/session", "/api/register","/api/recover","/api/forgot").permitAll()
                 .requestMatchers(HttpMethod.GET,"/api/mail").permitAll()
                 .requestMatchers(HttpMethod.GET,"/actuator/prometheus").hasAnyRole("ADMIN","METRICS")

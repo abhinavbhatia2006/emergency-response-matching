@@ -1,5 +1,10 @@
 # Release history
 
+## 1.10.0
+
+- Add session-bound Web Push, delivery retries and stale subscription cleanup.
+- Escalate overdue urgent requests through monitoring.
+
 ## 1.9.0
 
 - Add HTTP correlation, structured logs, tracing, capacity dashboards and service alerts.

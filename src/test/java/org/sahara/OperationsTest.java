@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
     "SAHARA_DATA_KEY=0a1b2c3d4e5f60718293a4b5c6d7e8f9112233445566778899aabbccddeeff00",
     "SAHARA_METRICS_TOKEN=local-test-scrape-token-00000000000000",
+    "PUSH_CONTACT=mailto:testing@example.invalid","sahara.push.delay=3600000",
     "sahara.mail.delay=3600000","SAHARA_SMTP_HOST=",
     "sahara.matching.enabled=false", "sahara.secure-cookies=false",
     "sahara.admin-password=test-password-3928",
@@ -46,6 +47,8 @@ class OperationsTest {
 
     @Autowired TestMail mail;
     @Autowired MailDelivery delivery;
+    @Autowired PushDelivery push;
+    @Autowired PushGateway pushGateway;
     @Autowired Operations ops;
     @Autowired Matcher matcher;
     @Autowired Records records;
@@ -62,7 +65,7 @@ class OperationsTest {
         assertEquals("sahara_test",db.queryForObject("SELECT current_database()",String.class));
         mail.codes.clear();
         mail.fail=false;
-        db.execute("TRUNCATE inbox, mail_settings, mail_queue, authenticators, reset_keys, allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+        db.execute("TRUNCATE push_devices, push_queue, inbox, mail_settings, mail_queue, authenticators, reset_keys, allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
     }
 
     Job request(int quantity, Priority priority) {
@@ -869,5 +872,63 @@ class OperationsTest {
             if (System.nanoTime()>until) fail("Stale summary after refresh interval");
             Thread.sleep(100);
         }
+    }
+
+
+    @Test
+    void pushIsPrivateOptInAndRevokedWithTheSession() throws Exception {
+        String path="account/push";
+        assertEquals(401,call(path,null,false).statusCode());
+        signIn();
+        var config=call(path,null,false);
+        assertEquals(200,config.statusCode());
+        var data=new tools.jackson.databind.ObjectMapper().readTree(config.body());
+        assertFalse(data.get("subscribed").asBoolean());
+        assertEquals(65,Base64.getUrlDecoder().decode(data.get("key").asString()).length);
+        for(String endpoint:List.of("https://example.invalid/token","http://fcm.googleapis.com/fcm/send/test",
+                "https://fcm.googleapis.com@localhost/fcm/send/test","https://fcm.googleapis.com:444/fcm/send/test"))
+            assertEquals(400,call(path,"{\"endpoint\":\""+endpoint+"\"}",true).statusCode());
+        var body="{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/synthetic-endpoint\"}";
+        assertEquals(200,call(path,body,true).statusCode());
+        assertFalse(db.queryForObject("SELECT endpoint FROM push_devices",String.class).contains("synthetic"));
+        var receipt=community.request(()->ADMIN,UUID.randomUUID(),new Community.Submission<>(
+            new Intake(Item.MEAL,"Private label",BASE,2,10,Priority.NORMAL),"private phone"));
+        community.review(()->ADMIN,receipt.id(),new Community.Decision(false,"Unavailable"));
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM push_queue",Integer.class));
+        var claim=push.lease();
+        assertNotNull(claim);
+        assertNull(push.lease());
+        push.complete(claim,503);
+        assertNull(push.lease());
+        db.update("UPDATE push_queue SET due_at=now()");
+        push.complete(push.lease(),410);
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM push_devices",Integer.class));
+        assertEquals(200,call(path,body,true).statusCode());
+        tx.executeWithoutResult(status->db.update("INSERT INTO push_queue(device_id) SELECT id FROM push_devices"));
+        db.update("DELETE FROM sessions");
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM push_queue",Integer.class));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM push_devices",Integer.class));
+    }
+
+
+    @Test
+    void browserDeliverySignsAnEmptyMessageWithoutContactingAProvider() throws Exception {
+        var req=pushGateway.request("https://updates.push.services.mozilla.com/wpush/v2/test");
+        assertEquals(0,req.bodyPublisher().orElseThrow().contentLength());
+        String header=req.headers().firstValue("Authorization").orElseThrow();
+        String[] jwt=header.substring(8,header.indexOf(",")).split("\\.");
+        var decoder=Base64.getUrlDecoder();
+        var publicKey=decoder.decode(pushGateway.key());
+        var params=java.security.AlgorithmParameters.getInstance("EC");
+        params.init(new java.security.spec.ECGenParameterSpec("secp256r1"));
+        var point=new java.security.spec.ECPoint(new java.math.BigInteger(1,publicKey,1,32),
+            new java.math.BigInteger(1,publicKey,33,32));
+        var spec=new java.security.spec.ECPublicKeySpec(point,params.getParameterSpec(java.security.spec.ECParameterSpec.class));
+        var verifier=java.security.Signature.getInstance("SHA256withECDSAinP1363Format");
+        verifier.initVerify(java.security.KeyFactory.getInstance("EC").generatePublic(spec));
+        verifier.update((jwt[0]+"."+jwt[1]).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        assertTrue(verifier.verify(decoder.decode(jwt[2])));
+        assertEquals("https://updates.push.services.mozilla.com",new tools.jackson.databind.ObjectMapper()
+            .readTree(decoder.decode(jwt[1])).get("aud").asString());
     }
 }

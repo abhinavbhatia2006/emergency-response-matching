@@ -56,3 +56,14 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: Investigate slow routes and connection pool saturation.
+      - alert: SaharaUrgentWaiting
+        expr: max(sahara_urgent_overdue) > 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: Escalate overdue urgent requests to the dispatch lead. Verify available supply and contact the requester.
+      - alert: SaharaBrowserDeliveryErrors
+        expr: sum(increase(sahara_push_delivery_total{result="parked"}[10m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Check the push contact, provider errors and outbound network access.

@@ -12,6 +12,51 @@ export function Updates() {
   const [desktop, setDesktop] = useState(false)
   const [warning, setWarning] = useState('')
   const alerts = useRef(false)
+  const [push, setPush] = useState<{ key: string | null; subscribed: boolean }>()
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (open && 'serviceWorker' in navigator && 'PushManager' in window)
+      void api<{ key: string | null; subscribed: boolean }>('account/push')
+        .then(setPush)
+        .catch((e) => setWarning(message(e)))
+  }, [open])
+  async function togglePush() {
+    if (!push || saving) return
+    setSaving(true)
+    setWarning('')
+    try {
+      if (push.subscribed) {
+        await api('account/push', null)
+        setPush({ ...push, subscribed: false })
+        const registration = await navigator.serviceWorker.getRegistration('/')
+        const existing = await registration?.pushManager.getSubscription()
+        await existing?.unsubscribe()
+        return
+      }
+      if (!push.key || (await Notification.requestPermission()) !== 'granted') {
+        setWarning('Allow notifications in your browser settings.')
+        return
+      }
+      await navigator.serviceWorker.register('/alerts.js')
+      const registration = await navigator.serviceWorker.ready
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: push.key,
+      })
+      await api('account/push', { endpoint: subscription.endpoint })
+      alerts.current = false
+      setDesktop(false)
+      setPush({ ...push, subscribed: true })
+    } catch (e) {
+      setWarning(
+        e instanceof DOMException
+          ? 'This browser could not activate background alerts. Check site permissions.'
+          : message(e),
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
   const showDesktop = typeof Notification !== 'undefined' && window.isSecureContext
   useEffect(() => {
     let active = true,
@@ -97,7 +142,18 @@ export function Updates() {
             setUnread(false)
           }}
         >
-          {showDesktop && (
+          {showDesktop && (push?.key || push?.subscribed) && (
+            <>
+              <button onClick={togglePush} disabled={saving} aria-pressed={push.subscribed}>
+                {push.subscribed ? 'Disable background alerts' : 'Enable background alerts'}
+              </button>
+              <small>
+                Receive a generic notification on this device, even after closing this tab. Alerts end
+                when your session ends.
+              </small>
+            </>
+          )}
+          {showDesktop && !push?.subscribed && (
             <>
               <button aria-pressed={desktop} onClick={toggle}>
                 {desktop ? 'Turn off desktop alerts' : 'Enable desktop alerts'}
