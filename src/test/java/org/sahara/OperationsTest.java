@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
     "SAHARA_DATA_KEY=0a1b2c3d4e5f60718293a4b5c6d7e8f9112233445566778899aabbccddeeff00",
+    "SAHARA_METRICS_TOKEN=local-test-scrape-token-00000000000000",
     "sahara.mail.delay=3600000","SAHARA_SMTP_HOST=",
     "sahara.matching.enabled=false", "sahara.secure-cookies=false",
     "sahara.admin-password=test-password-3928",
@@ -736,6 +737,69 @@ class OperationsTest {
                 if (next!=null) writer.println("221 bye\r");
             }
             sent.get(10,TimeUnit.SECONDS);
+        }
+    }
+
+
+    private HttpResponse<String> scrape(String path,String token) throws Exception {
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
+            .header("Authorization","Bearer "+token).build();
+        return client.send(request,HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void metricsTokenCannotAccessUserEndpoints() throws Exception {
+        String token="local-test-scrape-token-00000000000000";
+        assertEquals(401,scrape("/actuator/prometheus","invalid").statusCode());
+        assertEquals(401,scrape("/api/session",token).statusCode());
+        assertEquals(401,scrape("/api/team",token).statusCode());
+        var metrics=scrape("/actuator/prometheus",token);
+        assertEquals(200,metrics.statusCode());
+        for (String name:List.of("sahara_queue_ready","sahara_mail_parked","sahara_telemetry_timestamp_seconds"))
+            assertTrue(metrics.body().contains(name),name);
+        assertFalse(metrics.body().contains(token));
+    }
+
+    @Test
+    void previousSchemaPreservesActiveReservationsAndProtectsLegacyContacts() throws Exception {
+        var source=new org.springframework.jdbc.datasource.SingleConnectionDataSource(
+            Objects.requireNonNull(db.getDataSource()).getConnection(),true);
+        var old=new JdbcTemplate(source);
+        String schema="upgrade_"+UUID.randomUUID().toString().replace("-","");
+        try {
+            old.execute("CREATE SCHEMA "+schema);
+            old.execute("SET search_path TO "+schema+",public");
+            org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).target("4").load().migrate();
+            assertEquals(schema,old.queryForObject("SELECT current_schema()",String.class));
+            old.update("INSERT INTO operators VALUES ('older','unused','REQUESTER')");
+            old.update("""
+                INSERT INTO supplies(item,label,site,position,total,reserved)
+                VALUES('MEAL','old stock','A','POINT(77 25)'::geography,5,3)
+                """);
+            old.update("""
+                INSERT INTO requests(item,label,site,position,quantity,radius_km,priority,state,supply_id,distance_m)
+                VALUES('MEAL','old request','B','POINT(77 25)'::geography,3,2,'NORMAL','RESERVED',1,0)
+                """);
+            old.update("""
+                INSERT INTO submissions(owner,command_key,kind,body,contact,decision,request_id)
+                VALUES('older',gen_random_uuid(),'REQUEST','{}','sample callback','APPROVED',1)
+                """);
+            var upgrade=org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).load();
+            upgrade.migrate();
+            assertEquals(0,upgrade.migrate().migrationsExecuted);
+            assertEquals(schema,old.queryForObject("SELECT current_schema()",String.class));
+            assertEquals(3,old.queryForObject("SELECT quantity FROM allocations WHERE request_id=1 AND supply_id=1",Integer.class));
+            var privateData=new PrivateData("01".repeat(32),old);
+            privateData.run(null);
+            privateData.migrateContacts();
+            privateData.migrateContacts();
+            assertEquals("sample callback",old.queryForObject("SELECT * FROM submissions WHERE protected_contact",
+                (row,i)->privateData.contact(row)));
+            assertThrows(IllegalStateException.class,()->new PrivateData("02".repeat(32),old).run(null));
+        } finally {
+            old.execute("RESET search_path");
+            old.execute("DROP SCHEMA "+schema+" CASCADE");
+            source.destroy();
         }
     }
 }

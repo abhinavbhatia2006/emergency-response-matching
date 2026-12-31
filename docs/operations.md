@@ -12,6 +12,7 @@ The application serves the production frontend and API on port 8080. It requires
 | DATABASE_USER, DATABASE_PASSWORD | Runtime PostgreSQL credentials. Local username defaults to `sahara`. |
 | ADMIN_PASSWORD | Initial `admin` password on an empty database. Use a random 32-character value. Rotate it at first login. Omit it after provisioning. |
 | SAHARA_DATA_KEY | Required 32-byte random secret encoded as 64 hex characters. Supply the same key to all replicas. |
+| SAHARA_METRICS_TOKEN | Optional random bearer credential for a private metrics collector. Use 32 random bytes encoded as hex. |
 | SECURE_COOKIES | Defaults to true. Compose overrides this for loopback. |
 | MAP_TILES | GRID, LOCAL or OSM. The cluster default GRID sends no tile traffic. LOCAL expects same-origin OSM-derived tiles. |
 | POOL_SIZE | Maximum application connections per process. Defaults to 16, set to 10 in Kubernetes. |
@@ -44,7 +45,8 @@ kubectl -n sahara get pods,hpa,pdb
 The supplied HPA targets 65% CPU with three to twelve pods. With one surge pod, budget at least 130 application connections plus room for administration, migrations and database maintenance. Size this against the actual server. Avoid scaling beyond the writer's connection, I/O and lock budgets. The disruption budget requires two ready pods during voluntary disruptions. Spread across failure domains and validate that the cluster has capacity for a surge. Do not count on the autoscaler during database saturation.
 
 - `GET /actuator/health/liveness` measures process liveness. Readiness at `/actuator/health/readiness` also checks the database.
-- `GET /actuator/prometheus` requires an administrator session. Use a protected monitoring integration with short-lived credentials. Do not put a long-lived administrator password in scrape configuration.
+- Keep `GET /actuator/prometheus` private. Administrators can inspect it with a session. For a collector set SAHARA_METRICS_TOKEN through the runtime secret and use Prometheus authorization type Bearer with credentials_file pointing to a read-only secret mount. Scrape each instance over an authenticated private network with TLS. No API route accepts that token. Rotate it in the collector and service together. Omitting it disables bearer access.
+- Sample queue and mail counts every 30 seconds. If the database becomes unavailable the endpoint can still serve the last sample. Watch `sahara_telemetry_timestamp_seconds` and treat stale counts as unknown.
 - Monitor HTTP errors, latency histograms, JVM memory, Hikari wait times, `sahara_match_total` by result, `sahara_queue_ready`, `sahara_queue_lag_seconds`, and `sahara_review_pending`. Aggregate queue gauges using max across replicas. Sum worker counter rates. A deferred attempt means no eligible unlocked stock was available, which can be normal.
 - Investigate growing ready lag, repeated worker errors and unavailable pods. Separate insufficient inventory from an unhealthy queue. Review urgent requests and stale reservations with the dispatch lead. Alert thresholds must reflect the team's response targets.
 

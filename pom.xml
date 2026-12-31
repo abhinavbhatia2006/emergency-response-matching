@@ -10,7 +10,7 @@
   </parent>
   <groupId>org.sahara</groupId>
   <artifactId>sahara</artifactId>
-  <version>1.5.0</version>
+  <version>1.6.0</version>
   <properties>
     <java.version>25</java.version>
   </properties>

@@ -1,5 +1,10 @@
 # Release history
 
+## 1.6.0
+
+- Isolate metrics access, alert on stale database samples and keep scrapes independent of the writer.
+- Rehearse upgrades with existing reservations and encrypted data. Verify concurrent duplicate submissions across replicas.
+
 ## 1.5.0
 
 - Add private submission updates, session-bound live refresh and optional desktop alerts.

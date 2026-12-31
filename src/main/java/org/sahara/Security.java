@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,7 +40,8 @@ class Security {
     }
 
     @Bean
-    SecurityFilterChain chain(HttpSecurity http, JdbcTemplate db) throws Exception {
+    SecurityFilterChain chain(HttpSecurity http, JdbcTemplate db,
+                               @Value("${SAHARA_METRICS_TOKEN:}") String scrapeToken) throws Exception {
         return http.sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .formLogin(c -> c.disable()).httpBasic(c -> c.disable()).logout(c -> c.disable())
             .requestCache(c -> c.disable())
@@ -53,7 +55,8 @@ class Security {
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/session", "/api/register","/api/recover","/api/forgot").permitAll()
                 .requestMatchers(HttpMethod.GET,"/api/mail").permitAll()
-                .requestMatchers("/api/team/**", "/actuator/prometheus").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET,"/actuator/prometheus").hasAnyRole("ADMIN","METRICS")
+                .requestMatchers("/api/team/**").hasRole("ADMIN")
                 .requestMatchers("/api/session", "/api/password", "/api/maps", "/api/account/**").authenticated()
                 .requestMatchers("/api/mine/requests/**").hasRole("REQUESTER")
                 .requestMatchers("/api/mine/supplies/**").hasRole("PROVIDER")
@@ -62,13 +65,19 @@ class Security {
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole("ADMIN","DISPATCHER","OBSERVER")
                 .requestMatchers(HttpMethod.POST, "/api/**").hasAnyRole("ADMIN","DISPATCHER")
                 .anyRequest().denyAll())
-            .addFilterBefore(new SessionFilter(db), AnonymousAuthenticationFilter.class)
+            .addFilterBefore(new SessionFilter(db,scrapeToken), AnonymousAuthenticationFilter.class)
             .build();
     }
 
     private static class SessionFilter extends OncePerRequestFilter {
         private final JdbcTemplate db;
-        SessionFilter(JdbcTemplate db) { this.db = db; }
+        private final byte[] metrics;
+        SessionFilter(JdbcTemplate db,String scrapeToken) {
+            this.db = db;
+            if (!scrapeToken.isEmpty() && !scrapeToken.matches("[a-zA-Z0-9_-]{32,128}"))
+                throw new IllegalArgumentException("Invalid metrics token format");
+            metrics=scrapeToken.isEmpty() ? null : ("Bearer "+scrapeToken).getBytes(StandardCharsets.UTF_8);
+        }
 
         @Override
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -91,6 +100,16 @@ class Security {
             if (request.getContentLengthLong() > 16384) {
                 response.setStatus(413);
                 return;
+            }
+            if (metrics!=null && request.getMethod().equals("GET") && path.equals("/actuator/prometheus")) {
+                String header=request.getHeader("Authorization");
+                if (header!=null && MessageDigest.isEqual(metrics,header.getBytes(StandardCharsets.UTF_8))) {
+                    var scrape=UsernamePasswordAuthenticationToken.authenticated(
+                        "metrics",null,List.of(new SimpleGrantedAuthority("ROLE_METRICS")));
+                    SecurityContextHolder.getContext().setAuthentication(scrape);
+                    chain.doFilter(request,response);
+                    return;
+                }
             }
             if (request.getCookies() != null) {
                 for (Cookie c : request.getCookies()) {

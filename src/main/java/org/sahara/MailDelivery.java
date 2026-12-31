@@ -20,12 +20,6 @@ class MailDelivery {
         this.privacy=privacy;
         this.db=db;
         this.metrics=metrics;
-        metrics.gauge("sahara.mail.parked",this,worker->worker.count("parked"));
-        metrics.gauge("sahara.mail.ready",this,worker->worker.count("NOT parked AND due_at<=now()"));
-    }
-
-    private long count(String filter) {
-        return db.queryForObject("SELECT count(*) FROM mail_queue WHERE expires_at>now() AND "+filter,Long.class);
     }
 
     // A short atomic lease allows another replica to take over after a crash.

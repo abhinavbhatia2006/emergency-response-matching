@@ -25,6 +25,7 @@ export DATABASE_PASSWORD ADMIN_PASSWORD SAHARA_DATA_KEY
 SAHARA_DATA_KEY=$(openssl rand -hex 32)
 DATABASE_PASSWORD=$(openssl rand -hex 24)
 ADMIN_PASSWORD=$(openssl rand -hex 24)
+echo "::add-mask::$SAHARA_DATA_KEY"
 echo "::add-mask::$DATABASE_PASSWORD"
 echo "::add-mask::$ADMIN_PASSWORD"
 docker compose up db -d --wait
@@ -35,6 +36,7 @@ image="sahara:ci-$GITHUB_SHA"
 docker build -t "$image" .
 "$kind" load docker-image "$image" --name "$cluster"
 kubectl --context "$context" create namespace sahara
+k apply --dry-run=server -f deploy/ingress.example.yaml
 k create secret generic sahara-config \
   --from-literal=SAHARA_DATA_KEY="$SAHARA_DATA_KEY" \
   --from-literal=DATABASE_URL="jdbc:postgresql://$ip:5432/sahara" \
