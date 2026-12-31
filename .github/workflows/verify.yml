@@ -96,7 +96,7 @@ jobs:
           set -a
           . ./.env
           set +a
-          docker compose run --no-deps -d --name sahara-peer -p 127.0.0.1:18083:8080 app
+          docker compose run --no-deps -d -e MATCHING_WORKERS=2 --name sahara-peer -p 127.0.0.1:18083:8080 app
           python3 scripts/load.py --disposable --port 8080 --peer 18083 --count 1000 --clients 24
           docker stop sahara-peer
           docker compose restart app

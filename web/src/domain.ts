@@ -39,7 +39,13 @@ export type RequestRow = Entry & {
   distanceM: number | null
   updatedAt: string
 }
-export type Supply = Entry & { total: number; reserved: number; delivered: number; active: boolean }
+export type Supply = Entry & {
+  expiresAt?: string | null
+  total: number
+  reserved: number
+  delivered: number
+  active: boolean
+}
 export type Log = {
   id: number
   actor: string

@@ -46,7 +46,7 @@ A request body looks like this.
 }
 ```
 
-An offer has its own total.
+An offer has its own total. Optionally include expiresAt as an ISO 8601 instant with an offset. The server checks the pickup deadline at intake, review, reservation and dispatch. Expiration prevents new handoffs. Staff can release an existing reservation or complete a delivery already in transit. Offer a new lot to extend availability.
 
 ```json
 {

@@ -41,7 +41,7 @@ class Coverage {
             UNION ALL
             (SELECT id,'supplies',label,item,total-reserved-delivered,site,ST_Y(position::geometry),
                     ST_X(position::geometry),'ACTIVE',0
-             FROM supplies,region WHERE active AND total>reserved+delivered
+             FROM supplies,region WHERE active AND (expires_at IS NULL OR expires_at>now()) AND total>reserved+delivered
                AND position::geometry && bounds AND (?::text IS NULL OR item=?)
              ORDER BY id DESC LIMIT 151)
             """,(r,i)->new Pin(r.getLong(1),r.getString(2),r.getString(3),Item.valueOf(r.getString(4)),

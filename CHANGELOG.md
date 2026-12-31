@@ -1,5 +1,10 @@
 # Release history
 
+## 1.7.0
+
+- Add supply cutoffs for time-sensitive pickups. Validate at review, reservation and dispatch.
+- Separate stock planning from HTTP queries and batch reservation writes. Bound worker concurrency.
+
 ## 1.6.0
 
 - Isolate metrics access, alert on stale database samples and keep scrapes independent of the writer.

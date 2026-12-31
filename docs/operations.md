@@ -117,3 +117,11 @@ WHERE id=$1 AND parked AND expires_at>now();
 ```
 
 Leave mail disabled during restore drills. Before resuming a restored writer, purge stale mail jobs, pending verification challenges, restored sessions, password recovery codes and reset keys. Review second-factor enrollment, previously consumed backups and password changes since the snapshot. Reconcile account suspensions before restoring public access.
+
+## Matching capacity and upgrade to 1.7
+
+Stop older writers before V10 so they cannot reserve expired inventory. Apply the migration and recheck runtime grants. Existing offers have no deadline. A deadline does not free reserved stock. Dispatchers must confirm the goods are still at the pickup point before releasing a reservation.
+
+Each replica defaults to one matching worker. MATCHING_WORKERS allows up to half the connection pool. Each slot runs at most MATCHING_BATCH transactions per cycle and skips new cycles while occupied. Watch sahara_match_busy_total with queue age. The worker skips locked inventory, so adding workers can increase retries when requests concentrate on a single lot. Compare lag and database saturation under representative contention before changing concurrency.
+
+For separate worker capacity, run the same image with matching enabled behind a private service and remove it from public ingress. Set MATCHING_ENABLED=false on web replicas. Keep the same writer and encryption key, and budget connections across both groups. Do not disable all workers during operation.

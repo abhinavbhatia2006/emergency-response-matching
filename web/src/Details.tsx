@@ -231,6 +231,9 @@ export function Details({
                     {part.quantity} × {items[row.item]}
                     {!part.supply.active && row.state === 'RESERVED' ? ' · Supply paused' : ''}
                   </strong>
+                  {part.supply.expiresAt && (
+                    <small>Pickup deadline · {new Date(part.supply.expiresAt).toLocaleString()}</small>
+                  )}
                   <Match job={{ ...row, distanceM: part.distanceM }} supply={part.supply} open={open} />
                 </div>
               ))}
@@ -314,12 +317,25 @@ export function Details({
             </>
           ) : (
             <>
-              <Badge value={!row.active ? 'PAUSED' : available(row) ? 'ACTIVE' : 'EMPTY'} />
+              {row.expiresAt && <p>Pickup deadline · {new Date(row.expiresAt).toLocaleString()}</p>}
+              <Badge
+                value={
+                  row.expiresAt && Date.parse(row.expiresAt) <= Date.now()
+                    ? 'EXPIRED'
+                    : !row.active
+                      ? 'PAUSED'
+                      : available(row)
+                        ? 'ACTIVE'
+                        : 'EMPTY'
+                }
+              />
               <p>
                 {items[row.item]} · {available(row)} available · {row.reserved} reserved ·{' '}
                 {row.delivered} delivered
               </p>
-              {write && <StockForm row={row} done={done} />}
+              {write && (!row.expiresAt || Date.parse(row.expiresAt) > Date.now()) && (
+                <StockForm row={row} done={done} />
+              )}
             </>
           )}
           <h3>Recent activity</h3>

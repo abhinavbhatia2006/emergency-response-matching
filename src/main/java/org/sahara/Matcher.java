@@ -13,11 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class Matcher {
-    private final Allocations allocations;
+    private final ReservationPlanner allocations;
     private final JdbcTemplate db;
     private final Records records;
 
-    Matcher(JdbcTemplate db, Records records, Allocations allocations) {
+    Matcher(JdbcTemplate db, Records records, ReservationPlanner allocations) {
         this.allocations=allocations;
         this.db = db;
         this.records = records;
@@ -82,16 +82,37 @@ class QueueWorker {
     private final Matcher matcher;
     private final MeterRegistry metrics;
     private final int batch;
+    private final java.util.concurrent.Semaphore slots;
+    private final java.util.concurrent.ExecutorService workers=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
 
-    QueueWorker(Matcher matcher, MeterRegistry metrics, @Value("${sahara.matching.batch}") int batch) {
+    QueueWorker(Matcher matcher, MeterRegistry metrics, @Value("${sahara.matching.batch}") int batch,
+                @Value("${MATCHING_WORKERS:1}") int parallelism,
+                @Value("${spring.datasource.hikari.maximum-pool-size}") int pool) {
+        if (batch<1 || batch>1000 || parallelism<1 || parallelism>Math.max(1,pool/2))
+            throw new IllegalArgumentException("Check matching batch size and connection budget");
+        this.slots=new java.util.concurrent.Semaphore(parallelism);
         this.matcher = matcher;
         this.metrics = metrics;
         this.batch = batch;
     }
 
     @Scheduled(fixedDelayString="${sahara.matching.delay}")
-    void drain() {
-        for (int i=0; i<batch; i++) {
+    void schedule() {
+        int idle=slots.drainPermits();
+        if (idle==0) metrics.counter("sahara.match.busy").increment();
+        for (int i=0;i<idle;i++) workers.submit(()->{
+            try { drain(); }
+            finally { slots.release(); }
+        });
+    }
+
+    @jakarta.annotation.PreDestroy
+    void stop() {
+        workers.shutdown();
+    }
+
+    private void drain() {
+        for (int i=0; i<batch && !workers.isShutdown(); i++) {
             try {
                 var result = metrics.timer("sahara.match.duration").record(matcher::one);
                 if (result == Matcher.Outcome.EMPTY) break;
