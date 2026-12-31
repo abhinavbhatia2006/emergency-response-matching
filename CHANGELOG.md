@@ -1,5 +1,10 @@
 # Release history
 
+## 1.4.0
+
+- Encrypt callback details, require a stable deployment key, add optional authenticator login and single-use recovery codes.
+- Limit reset abuse and revoke other sessions when account protection changes.
+
 ## 1.3.0
 
 - Support all-or-nothing reservations across up to four sources for divisible goods, with versioned dispatch and return.

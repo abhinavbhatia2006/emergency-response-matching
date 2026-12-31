@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api")
 class Accounts implements ApplicationRunner {
     record User(String login, Role role, boolean enabled) {}
-    record Credentials(@NotBlank @Size(max=40) String login, @NotBlank @Size(max=64) String password) {}
+    record Credentials(@NotBlank @Size(max=40) String login, @NotBlank @Size(max=64) String password, @Size(max=64) String code) {}
     record NewUser(@NotNull @Pattern(regexp="[a-z][a-z0-9._-]{2,39}") String login,
                    @NotNull @Size(min=14,max=64) String password, @NotNull Role role) {}
     record PasswordChange(@NotBlank @Size(max=64) String current, @NotNull @Size(min=14,max=64) String password) {}
@@ -34,17 +34,19 @@ class Accounts implements ApplicationRunner {
     private final BCryptPasswordEncoder encoder;
     private final Records records;
     private final SecureRandom random = new SecureRandom();
+    private final SecondFactor factor;
     private final String dummyHash;
     private final boolean secure;
 
     @Value("${sahara.admin-password}") private String bootstrap;
 
-    Accounts(JdbcTemplate db, BCryptPasswordEncoder encoder, Records records,
+    Accounts(JdbcTemplate db, BCryptPasswordEncoder encoder, Records records, SecondFactor factor,
              @Value("${sahara.secure-cookies}") boolean secure) {
         this.db = db;
         this.encoder = encoder;
         this.records = records;
         this.secure = secure;
+        this.factor=factor;
         dummyHash = encoder.encode(UUID.randomUUID().toString());
     }
 
@@ -78,7 +80,7 @@ class Accounts implements ApplicationRunner {
     @GetMapping("/session")
     User me(Principal principal) { return user(principal.getName()); }
 
-    private void limit(String bucket, int maximum) {
+    static void limit(JdbcTemplate db,String bucket, int maximum) {
         int attempts = db.queryForObject("""
             INSERT INTO login_limits VALUES(?,1,now()+interval '1 minute')
             ON CONFLICT(bucket) DO UPDATE SET
@@ -102,15 +104,11 @@ class Accounts implements ApplicationRunner {
 
     @PostMapping("/session")
     User login(@Valid @RequestBody Credentials body, HttpServletRequest req, HttpServletResponse res) {
-        limit("ip:"+req.getRemoteAddr(),60);
-        limit("user:"+Security.digest(body.login()),10);
+        limit(db,"ip:"+req.getRemoteAddr(),60);
+        limit(db,"user:"+Security.digest(body.login()),10);
         String hash = verify(body.login(),body.password());
         String raw = token();
-        int inserted = db.update("""
-            INSERT INTO sessions SELECT ?,login,now()+interval '12 hours' FROM operators
-            WHERE login=? AND enabled AND password_hash=? FOR SHARE
-            """, Security.digest(raw), body.login(), hash);
-        if (inserted==0) throw Failure.conflict();
+        factor.start(body.login(),hash,body.code(),Security.digest(raw));
         cookie(res, raw, Duration.ofHours(12));
         return user(body.login());
     }
@@ -135,6 +133,7 @@ class Accounts implements ApplicationRunner {
                 encoder.encode(input.password()),p.getName(),hash)==0) throw Failure.conflict();
         db.update("DELETE FROM sessions WHERE login=?", p.getName());
         db.update("DELETE FROM recovery WHERE login=?",p.getName());
+        factor.clearReset(p.getName());
         records.event(p.getName(),"PASSWORD_CHANGED",null,null,"");
         cookie(res,"",Duration.ZERO);
     }
@@ -168,10 +167,13 @@ class Accounts implements ApplicationRunner {
         if (db.queryForList("SELECT login FROM operators WHERE login=? AND enabled FOR UPDATE",
                 String.class,login).isEmpty() || db.update("""
                     DELETE FROM recovery WHERE login=? AND digest=? AND expires_at>now()
-                    """,login,Security.digest(input.code()))==0)
+                    """,login,Security.digest(input.code()))==0 && db.update(
+                    "DELETE FROM reset_keys WHERE login=? AND digest=?",login,Security.digest(input.code()))==0)
             throw new Failure(400,"Invalid or expired recovery code.");
         db.update("UPDATE operators SET password_hash=? WHERE login=?",encoder.encode(input.password()),login);
         db.update("DELETE FROM sessions WHERE login=?",login);
+        db.update("DELETE FROM recovery WHERE login=?",login);
+        factor.clearReset(login);
         records.event(login,"ACCOUNT_RECOVERED",null,null,"");
     }
 
@@ -193,7 +195,7 @@ class Accounts implements ApplicationRunner {
     User register(@Valid @RequestBody NewUser input, HttpServletRequest request) {
         if (input.role()!=Role.PROVIDER && input.role()!=Role.REQUESTER)
             throw new Failure(403,"Only community roles can register.");
-        limit("register:"+request.getRemoteAddr(),12);
+        limit(db,"register:"+request.getRemoteAddr(),12);
         if (input.login().equals("admin")) throw new Failure(409,"Username unavailable.");
         return create(input.login(),input);
     }
@@ -220,6 +222,7 @@ class Accounts implements ApplicationRunner {
         if (!input.enabled()) {
             db.update("DELETE FROM sessions WHERE login=?",login);
             db.update("DELETE FROM recovery WHERE login=?",login);
+            factor.clearReset(login);
             db.update("""
                 WITH paused AS (
                   UPDATE supplies SET active=false,version=version+1 WHERE active AND id IN

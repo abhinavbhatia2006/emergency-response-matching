@@ -27,6 +27,7 @@ services:
       DATABASE_USER: sahara
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Run the setup script first}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run the setup script first}
+      SAHARA_DATA_KEY: ${SAHARA_DATA_KEY:?Run the setup script first}
       SECURE_COOKIES: "false"
       MAP_TILES: ${MAP_TILES:-OSM}
     read_only: true

@@ -1,3 +1,4 @@
+import { Protection } from './Protection'
 import { useEffect, useState } from 'react'
 import { Brand, Icon } from './Icons'
 import { api, message } from './api'
@@ -329,6 +330,7 @@ export function Portal({ user, leave }: { user: User; leave: (notice?: string) =
             : 'Sahara coordinates relief supplies. For immediate danger, contact local emergency services. Submission does not guarantee delivery.'}
         </p>
         <div className="actions portal-nav">
+          <Protection />
           {provider && (
             <>
               <button aria-pressed={mode === 'mine'} onClick={() => setMode('mine')}>

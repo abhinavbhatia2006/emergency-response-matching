@@ -33,8 +33,10 @@ class Community {
     private final ObjectMapper json;
     private final Operations ops;
     private final Records records;
+    private final PrivateData privacy;
 
-    Community(JdbcTemplate db, ObjectMapper json, Operations ops, Records records) {
+    Community(JdbcTemplate db, ObjectMapper json, Operations ops, Records records, PrivateData privacy) {
+        this.privacy=privacy;
         this.db = db;
         this.json = json;
         this.ops = ops;
@@ -46,7 +48,7 @@ class Community {
             String kind = r.getString("kind");
             String raw = r.getString("body");
             Object body = kind.equals("REQUEST") ? json.readValue(raw,Intake.class) : json.readValue(raw,Offer.class);
-            return new Card(r.getLong("id"),kind,r.getString("owner"),r.getString("contact"),body,
+            return new Card(r.getLong("id"),kind,r.getString("owner"),privacy.contact(r),body,
                 r.getString("decision"),r.getString("note"),r.getTimestamp("created_at").toInstant(),
                 r.getObject("request_id",Long.class),r.getObject("supply_id",Long.class),r.getString("state"),
                 r.getObject("version",Long.class),r.getObject("total",Integer.class),
@@ -91,19 +93,19 @@ class Community {
         db.queryForObject("SELECT login FROM operators WHERE login=? FOR UPDATE", String.class,owner);
         String payload = json.writeValueAsString(input.body());
         var prior = db.query("""
-            SELECT id,body=?::jsonb AND contact=? AND kind=? AS same FROM submissions
+            SELECT id,owner,command_key,contact,protected_contact,body=?::jsonb AND kind=? AS same FROM submissions
             WHERE owner=? AND command_key=?
             """, (r,i)->{
-                if (!r.getBoolean(2)) throw Failure.conflict();
+                if (!r.getBoolean("same") || !privacy.contact(r).equals(input.contact().strip())) throw Failure.conflict();
                 return new Receipt(r.getLong(1));
-            },payload,input.contact().strip(),kind,owner,key);
+            },payload,kind,owner,key);
         if (!prior.isEmpty()) return prior.getFirst();
         if (db.queryForObject("SELECT count(*) FROM submissions WHERE owner=? AND decision='PENDING'",
                 Long.class,owner)>=20) throw new Failure(429,"Wait for review of existing submissions.");
         long id = db.queryForObject("""
-            INSERT INTO submissions(owner,command_key,kind,body,contact)
-            VALUES(?,?,?,?::jsonb,?) RETURNING id
-            """,Long.class,owner,key,kind,payload,input.contact().strip());
+            INSERT INTO submissions(owner,command_key,kind,body,contact,protected_contact)
+            VALUES(?,?,?,?::jsonb,?,true) RETURNING id
+            """,Long.class,owner,key,kind,payload,privacy.seal(owner+":"+key,input.contact().strip()));
         records.event(owner,"SUBMITTED",null,null,"Review #"+id);
         return new Receipt(id);
     }

@@ -40,6 +40,10 @@ case "${1:-}" in
             mv private/settings.new private/settings
         fi
         grep -Fxq "SITE=$host" private/settings || { echo "Hostname differs from private/settings" >&2; exit 1; }
+        if ! grep -q '^SAHARA_DATA_KEY=' private/settings; then
+            key=$(openssl rand -hex 32)
+            printf 'SAHARA_DATA_KEY=%s\n' "$key" >> private/settings
+        fi
         dc build db app
         dc pull edge
         if [[ -n "$(dc ps -q db)" ]]; then backup; fi
