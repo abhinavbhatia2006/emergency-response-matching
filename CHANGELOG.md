@@ -1,5 +1,10 @@
 # Release history
 
+## 1.16.0
+
+- Provide queue-based worker autoscaling and a sustained multi-replica load test.
+- Roll back failed image updates with a guard against concurrent deployment changes.
+
 ## 1.15.0
 
 - Require a writable PostgreSQL primary for readiness and return 503 on transient database outages.

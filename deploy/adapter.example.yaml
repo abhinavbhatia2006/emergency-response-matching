@@ -1,0 +1,12 @@
+# Merge this externalRules entry into the Prometheus Adapter configuration.
+# Scrape one Sahara installation per namespace with a namespace label.
+externalRules:
+  - seriesQuery: 'sahara_pending_matches{namespace!=""}'
+    resources:
+      overrides:
+        namespace:
+          resource: namespace
+    name:
+      matches: "^sahara_pending_matches$"
+      as: "sahara_pending_matches"
+    metricsQuery: 'max by (namespace) (sahara_pending_matches{<<.LabelMatchers>>})'

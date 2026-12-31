@@ -1,6 +1,14 @@
 groups:
   - name: sahara
     rules:
+      # Every replica sees the same queue. Suppress stale samples and preserve namespace isolation.
+      - record: sahara_pending_matches
+        expr: |
+          max by (namespace) (
+            sahara_queue_ready{namespace!=""}
+            and on (namespace,job,instance)
+            (time() - sahara_telemetry_timestamp_seconds{namespace!=""} < 90)
+          )
       - alert: SaharaBlockedReservation
         expr: max(sahara_queue_blocked) > 0
         for: 1m
