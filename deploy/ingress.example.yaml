@@ -12,9 +12,18 @@ spec:
       http:
         paths:
           - path: /
-            pathType: Prefix
-            backend:
+            pathType: Exact
+            backend: &service
               service:
                 name: sahara
                 port:
                   name: http
+          - path: /index.html
+            pathType: Exact
+            backend: *service
+          - path: /assets
+            pathType: Prefix
+            backend: *service
+          - path: /api
+            pathType: Prefix
+            backend: *service

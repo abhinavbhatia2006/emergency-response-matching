@@ -16,7 +16,7 @@ Install Docker with Compose v2 and Python 3.10 or later. Run the following comma
 python scripts/setup.py
 ```
 
-Open [Sahara](http://127.0.0.1:8080). Sign in as `admin` using the generated `ADMIN_PASSWORD` in the private `.env` file. Change it in the sidebar. The initial password only initializes a new database. Keep the database password and data volume together.
+Open [Sahara](http://127.0.0.1:8080). Sign in as `admin` using the generated `ADMIN_PASSWORD` in the private `.env` file. Change it in the sidebar. The initial password only initializes a new database. Keep the database settings and SAHARA_DATA_KEY in a secure backup separate from the volume.
 
 ## Walk through a match
 
@@ -61,6 +61,6 @@ End-to-end tests require Chrome and a disposable Compose installation with its i
 
 ## Release process
 
-Open one pull request per release branch. Require the integration, browser and Kubernetes jobs before merging. The cluster test uses a disposable kind cluster, raises the autoscaler minimum from three to four pods and checks replacement after one pod is deleted. Validate CPU-driven scaling separately with production metrics and representative load.
+Open one pull request per release branch. Require the integration, browser and load, Kubernetes, and Arm deployment jobs before merging. Keep the Maven version, Kubernetes image tag and Oracle installation command in sync. The cluster test uses a disposable kind cluster, raises the autoscaler minimum from three to four pods and checks replacement after one pod is deleted. Validate CPU-driven scaling separately with production metrics and representative load.
 
 Tag the merged commit with its semantic version. The tag workflow packages the tested container archive, runnable JAR, deployment template and SHA-256 checksums as GitHub Actions artifacts. Promote those artifacts through staging and production using the [operations guide](docs/operations.md).

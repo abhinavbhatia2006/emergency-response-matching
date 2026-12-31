@@ -35,3 +35,9 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: Check delivery throughput, SMTP credentials and network access.
+      - alert: SaharaTelemetryStale
+        expr: time() - sahara_telemetry_timestamp_seconds > 90
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Check database connectivity and scheduled workers. Queue counts are out of date.

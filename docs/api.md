@@ -17,7 +17,7 @@ The service and console share an origin. Paths below follow `/api`. Send JSON fo
 | Method and path | Request or result |
 | --- | --- |
 | POST /register | `login`, `password`, `role`. Public roles are REQUESTER and PROVIDER. |
-| POST /session | `login` and `password`. Returns login, role and enabled flag. Sets a 12-hour session cookie. |
+| POST /session | `login`, `password` and `code` if two-step sign-in is enabled. Returns login, role and enabled flag. Sets a 12-hour session cookie. |
 | GET /session | Signed-in account. |
 | DELETE /session | Revokes this session. |
 | POST /password | `current` and `password`. Ends all sessions for the user. |
@@ -27,7 +27,7 @@ The service and console share an origin. Paths below follow `/api`. Send JSON fo
 | POST /team/{login} | Boolean `enabled`. Suspension invalidates sessions and recovery codes and pauses active provider listings. Existing commitments still need staff review. |
 | POST /team/{login}/recovery | Issue a replacement 15-minute code to a different enabled user. Returns `code` once. Verify identity first and transmit privately. |
 
-Usernames start with a lowercase letter and contain 3–40 lowercase letters, digits, dots, underscores or hyphens. Passwords are 14–64 characters and at most 72 UTF-8 bytes. Session and recovery tokens are stored as digests. Passwords are hashed with bcrypt. The browser cannot recover a forgotten password without an administrator.
+Usernames start with a lowercase letter and contain 3–40 lowercase letters, digits, dots, underscores or hyphens. Passwords are 14–64 characters and at most 72 UTF-8 bytes. Session and recovery tokens are stored as digests. Passwords are hashed with bcrypt. Use a saved recovery key, a verified recovery email when configured, or an administrator-issued code. Password resets preserve active authenticator requirements.
 
 ## Intake and review
 
@@ -72,7 +72,7 @@ Locations use WGS84 decimal degrees. Items are WATER_LITRE, MEAL, HYGIENE_KIT, F
 | GET /review/contact | Specify one query parameter, `request` or `supply`, to retrieve the linked submission. |
 | POST /requests or /supplies | Staff intake uses the example directly. It bypasses community review. |
 
-The personal and review lists return up to 26 records. Show 25 and use the last displayed ID as `before` for personal history and pickups or `after` for the review queue. Discard the lookahead row.
+The personal and review lists return up to 26 records. Show 25 and use the last displayed ID as `before` for personal history or `after` for the review queue. For pickups use the last displayed `pickupId` as `before`. Discard the lookahead row.
 
 ## Operations
 
