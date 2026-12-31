@@ -10,11 +10,15 @@
   </parent>
   <groupId>org.sahara</groupId>
   <artifactId>sahara</artifactId>
-  <version>1.8.0</version>
+  <version>1.9.0</version>
   <properties>
     <java.version>25</java.version>
   </properties>
   <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.springdoc</groupId>
       <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>

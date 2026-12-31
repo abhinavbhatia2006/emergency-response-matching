@@ -103,6 +103,13 @@ jobs:
           docker compose up --wait -d
           result=$(docker compose exec -T db psql -qAt -U sahara -d sahara -v ON_ERROR_STOP=1 < deploy/checks.sql)
           test -z "$result"
+      - name: Rehearse standby promotion and point-in-time recovery
+        run: |
+          set -a
+          . ./.env
+          set +a
+          docker compose cp deploy/checks.sql db:/tmp/sahara-checks.sql
+          docker compose exec -T -u postgres -e SAHARA_DRILL=disposable db bash -s < scripts/recovery-test.sh
       - name: Package tested image
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
