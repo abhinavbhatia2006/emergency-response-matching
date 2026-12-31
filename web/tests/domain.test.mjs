@@ -20,3 +20,8 @@ test('distance plot wraps across the date line', () => {
   assert.ok(x > 2.22 && x < 2.23)
   assert.equal(Math.abs(y), 0)
 })
+test('dispatchers can change sources only before pickup', () => {
+  assert.ok(actions('RESERVED').includes('SWAP'))
+  for (const state of ['WAITING', 'DISPATCHED', 'DELIVERED', 'CANCELLED'])
+    assert.ok(!actions(state).includes('SWAP'))
+})

@@ -2,7 +2,7 @@
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT r.id, r.state, q.request_id
 FROM requests r LEFT JOIN match_queue q ON q.request_id=r.id
-WHERE (r.state='WAITING') <> (q.request_id IS NOT NULL);
+WHERE (r.state='WAITING') <> (q.request_id IS NOT NULL) OR q.priority<>r.priority;
 
 SELECT r.id FROM requests r LEFT JOIN allocations a ON a.request_id=r.id
 GROUP BY r.id HAVING CASE WHEN r.supply_id IS NULL THEN count(a.id)<>0

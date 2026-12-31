@@ -173,3 +173,7 @@ Monitor sahara_push_delivery_total by result. Accepted indicates provider accept
 ## Upgrade to 1.11
 
 Stop older writers, back up and apply V12, then refresh grants. Check review permissions and run a synthetic split request before enabling intake. A requester must consent to separate deliveries. Each gets a separate operational reference and may reach a different outcome. Do not record an incomplete physical handoff as delivered. For travel estimates, confirm that dispatchers can independently verify the route before entering it.
+
+## Upgrade to 1.13
+
+Back up the writer. Apply V13 in a maintenance window sized for the active queue. It backfills the priority on every pending job and builds the index for the three matching lanes. Reapply grants and run `deploy/checks.sql`. The database keeps priorities synchronized for inserts and changes from both application versions. A code rollback to 1.12 can retain the migration. Confirm dispatchers understand the difference between switching suppliers atomically and releasing stock to rejoin the queue. Never switch sources after collection.

@@ -1007,4 +1007,47 @@ class OperationsTest {
             assertTrue(parts.getFirst().quantity()-parts.getLast().quantity()<=1);
         }
     }
+
+
+    @Test
+    void priorityLanesReachPastTheBacklogAndAgeWithoutPreemption() {
+        stock(77.2,2);
+        var older=request(1,Priority.NORMAL);
+        for (int i=0;i<130;i++) request(1,Priority.NORMAL);
+        var promoted=request(1,Priority.NORMAL);
+        ops.reprioritize(ADMIN,promoted.id(),new Api.PriorityChange(0L,Priority.URGENT,"Confirmed"));
+        db.update("UPDATE requests SET created_at=now()-interval '40 minutes' WHERE id=?",older.id());
+        matcher.one();
+        assertEquals(State.RESERVED,records.job(older.id(),false).state());
+        matcher.one();
+        assertEquals(State.RESERVED,records.job(promoted.id(),false).state());
+    }
+
+    @Test
+    void swapOnlyCommitsACompleteAlternativeBeforeDispatch() throws Exception {
+        signIn();
+        var original=stock(77.2,4);
+        var job=request(4,Priority.HIGH);
+        matcher.one();
+        var part=stock(77.22,3);
+        String path="requests/"+job.id();
+        String swap="{\"version\":1,\"action\":\"SWAP\",\"reason\":\"Access blocked\"}";
+        assertEquals(409,call(path,swap,true).statusCode());
+        assertEquals(4,records.supply(original.id()).reserved());
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM exclusions",Integer.class));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM match_queue",Integer.class));
+        stock(77.24,1);
+        assertEquals(400,call(path,swap.replace("Access blocked"," "),true).statusCode());
+        assertEquals(200,call(path,swap,true).statusCode());
+        assertEquals(409,call(path,swap,true).statusCode());
+        var after=records.job(job.id(),false);
+        assertEquals(State.RESERVED,after.state());
+        assertEquals(2,records.parts(after.id(),after.version()).size());
+        assertEquals(3,records.supply(part.id()).reserved());
+        assertEquals(0,records.supply(original.id()).reserved());
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM events WHERE action='SWAPPED' AND actor='admin'",Integer.class));
+        var dispatched=change(after,Action.DISPATCH);
+        assertEquals(409,call(path,swap.replace(":1,",":"+dispatched.version()+","),true).statusCode());
+        assertEquals(State.DISPATCHED,records.job(job.id(),false).state());
+    }
 }

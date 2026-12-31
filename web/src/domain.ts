@@ -92,7 +92,7 @@ export function actions(state: RequestRow['state']) {
     case 'WAITING':
       return ['CANCEL']
     case 'RESERVED':
-      return ['DISPATCH', 'RELEASE', 'CANCEL']
+      return ['DISPATCH', 'SWAP', 'RELEASE', 'CANCEL']
     case 'DISPATCHED':
       return ['DELIVER', 'RETURN']
     default:
