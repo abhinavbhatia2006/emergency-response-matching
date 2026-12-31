@@ -123,3 +123,9 @@ Use `GET /api/requests/{id}/allocations?version=N` for the full pickup plan. A s
 Dispatch requires every reserved source to be active. Dispatch, delivery, release and return operate on the whole order. Release and verified return exclude all assigned lots for that request. Do not use these transitions for a partial physical handoff. Escalate discrepancies to the dispatch lead.
 
 Dispatchers and administrators can POST to `/api/requests/{id}/priority` with version, priority and a required reason (at most 200 characters) while waiting. A change wakes ordinary deferred work and preserves the original intake time for aging.
+
+## Account security
+
+All signed-in users can read GET /api/account/protection. POST /api/account/authenticator with password starts a ten-minute enrollment and returns the Base32 secret once. POST /api/account/authenticator/confirm with code returns a single-use backup. POST /api/session accepts an additional code field for enrolled users. Use a fresh six-digit authenticator code for each sign-in. POST /api/account/authenticator/disable requires password and code. A sign-in with a single-use backup permits replacement using the same session and password for ten minutes. Changing enrollment revokes other sessions.
+
+POST /api/account/reset-key with password replaces the saved self-service reset key. Use it once as the code on /api/recover. Password changes, recovery and suspension invalidate saved reset keys.

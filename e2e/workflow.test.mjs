@@ -30,6 +30,15 @@ test('dispatch a new request across desktop and mobile layouts', { timeout: 9000
   await field('password').fill(password)
   await button('Sign in').click()
   await button('New request').waitFor()
+  await button('Account security').click()
+  await button('Password recovery').click()
+  await field('password').fill(password)
+  await button('Create recovery key').click()
+  await button('I saved it').waitFor()
+  await button('Close').click()
+  await button('Reports').click()
+  await page.getByText('Demand by intake date').waitFor()
+  await button('Overview').click()
   const key = randomUUID().slice(0, 6)
   const label = 'Field station ' + key
   const form = async (title, lon) => {

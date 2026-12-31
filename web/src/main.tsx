@@ -23,6 +23,7 @@ import './style.css'
 import { Portal, Board } from './Community'
 import { Coverage } from './Map'
 
+import { Protection } from './Protection'
 import { Reports } from './Reports'
 
 const pages = {
@@ -159,6 +160,7 @@ function Console({ user, leave }: { user: User; leave: (notice?: string) => void
               </button>
             ))}
         </nav>
+        <Protection />
         <div className="identity">
           <span>{user.login[0].toUpperCase()}</span>
           <div>

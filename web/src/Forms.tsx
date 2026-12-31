@@ -98,7 +98,7 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
             })}
           >
             <h1>Reset password</h1>
-            <p>Ask your operations lead for a single-use recovery code. It expires after 15 minutes.</p>
+            <p>Enter your saved password recovery key or a 15-minute code from your operations lead.</p>
             <label>
               Username
               <input name="login" autoComplete="username" required />
@@ -201,6 +201,15 @@ export function Login({ done, notice }: { done: (user: User) => void; notice: st
               maxLength={64}
             />
           </div>
+          {!role && (
+            <details>
+              <summary>Use authenticator or backup code</summary>
+              <label>
+                Second factor
+                <input name="code" autoComplete="one-time-code" maxLength={64} />
+              </label>
+            </details>
+          )}
           {role && <small>Use 14–64 characters. Keep your password private.</small>}
           {recovered && <p className="notice">Password reset. Sign in again.</p>}
           {!role && (

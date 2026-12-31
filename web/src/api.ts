@@ -18,7 +18,12 @@ export async function api<T>(path: string, body?: unknown, key?: string): Promis
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(15000),
   })
-  if (response.status === 401 && path !== 'session' && path !== 'password')
+  if (
+    response.status === 401 &&
+    path !== 'session' &&
+    path !== 'password' &&
+    path !== 'account/authenticator/disable'
+  )
     window.dispatchEvent(new Event('expired'))
   const data = await response.text()
   let value

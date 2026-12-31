@@ -53,7 +53,7 @@ class Security {
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/session", "/api/register","/api/recover").permitAll()
                 .requestMatchers("/api/team/**", "/actuator/prometheus").hasRole("ADMIN")
-                .requestMatchers("/api/session", "/api/password", "/api/maps").authenticated()
+                .requestMatchers("/api/session", "/api/password", "/api/maps", "/api/account/**").authenticated()
                 .requestMatchers("/api/mine/requests/**").hasRole("REQUESTER")
                 .requestMatchers("/api/mine/supplies/**").hasRole("PROVIDER")
                 .requestMatchers("/api/mine/**").hasAnyRole("REQUESTER","PROVIDER")
@@ -75,6 +75,17 @@ class Security {
             if (!request.getMethod().equals("GET") && !"1".equals(request.getHeader("X-Sahara"))) {
                 response.setStatus(403);
                 return;
+            }
+            String path=request.getServletPath();
+            if (request.getMethod().equals("POST") && (path.equals("/api/recover")
+                    || path.startsWith("/api/account/") || path.equals("/api/password") || path.equals("/api/forgot"))) {
+                try {
+                    Accounts.limit(db,"protection:"+request.getRemoteAddr(),20);
+                } catch (Failure ex) {
+                    response.setHeader("Retry-After","60");
+                    response.setStatus(ex.status);
+                    return;
+                }
             }
             if (request.getContentLengthLong() > 16384) {
                 response.setStatus(413);

@@ -21,7 +21,8 @@ finish() {
 }
 trap finish EXIT
 
-export DATABASE_PASSWORD ADMIN_PASSWORD
+export DATABASE_PASSWORD ADMIN_PASSWORD SAHARA_DATA_KEY
+SAHARA_DATA_KEY=$(openssl rand -hex 32)
 DATABASE_PASSWORD=$(openssl rand -hex 24)
 ADMIN_PASSWORD=$(openssl rand -hex 24)
 echo "::add-mask::$DATABASE_PASSWORD"
@@ -35,6 +36,7 @@ docker build -t "$image" .
 "$kind" load docker-image "$image" --name "$cluster"
 kubectl --context "$context" create namespace sahara
 k create secret generic sahara-config \
+  --from-literal=SAHARA_DATA_KEY="$SAHARA_DATA_KEY" \
   --from-literal=DATABASE_URL="jdbc:postgresql://$ip:5432/sahara" \
   --from-literal=DATABASE_USER=sahara --from-literal=DATABASE_PASSWORD="$DATABASE_PASSWORD" \
   --from-literal=ADMIN_PASSWORD="$ADMIN_PASSWORD"

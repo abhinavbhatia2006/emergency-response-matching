@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
+    "SAHARA_DATA_KEY=0a1b2c3d4e5f60718293a4b5c6d7e8f9112233445566778899aabbccddeeff00",
     "sahara.matching.enabled=false", "sahara.secure-cookies=false",
     "sahara.admin-password=test-password-3928",
     "spring.datasource.url=${TEST_DATABASE_URL:jdbc:postgresql://127.0.0.1:54987/sahara_test}",
@@ -35,7 +36,7 @@ class OperationsTest {
     @BeforeEach
     void reset() {
         assertEquals("sahara_test",db.queryForObject("SELECT current_database()",String.class));
-        db.execute("TRUNCATE allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
+        db.execute("TRUNCATE authenticators, reset_keys, allocations, recovery, submissions, events, exclusions, commands, match_queue, requests, supplies, sessions, login_limits");
     }
 
     Job request(int quantity, Priority priority) {
@@ -493,5 +494,66 @@ class OperationsTest {
         assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
         assertEquals(Matcher.Outcome.DEFERRED,matcher.one());
         assertEquals(0,db.queryForObject("SELECT count(*) FROM allocations",Integer.class));
+    }
+
+
+    @Test
+    void authSetupAndSingleUseBackupProtectTheAccount() throws Exception {
+        signIn();
+        var setup=call("account/authenticator","{\"password\":\"test-password-3928\"}",true);
+        assertEquals(200,setup.statusCode());
+        var json=new tools.jackson.databind.ObjectMapper();
+        String seed=json.readTree(setup.body()).get("secret").asString();
+        assertFalse(db.queryForObject("SELECT secret FROM authenticators WHERE login='admin'",String.class).contains(seed));
+        String otp=authCode(seed,System.currentTimeMillis()/30000);
+        var confirm=call("account/authenticator/confirm","{\"code\":\""+otp+"\"}",true);
+        assertEquals(200,confirm.statusCode());
+        var backup=json.readTree(confirm.body()).get("backup").asString();
+        String login="{\"login\":\"admin\",\"password\":\"test-password-3928\"";
+        assertEquals(401,call("session",login+"}",true).statusCode());
+        assertEquals(401,call("session",login+",\"code\":\""+otp+"\"}",true).statusCode());
+        String fallback=login+",\"code\":\""+backup+"\"}";
+        var viaBackup=call("session",fallback,true);
+        assertEquals(200,viaBackup.statusCode());
+        assertEquals(401,call("session",fallback,true).statusCode());
+        assertEquals(401,call("session",login+"}",true).statusCode());
+        cookie=viaBackup.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+        assertEquals(200,call("account/authenticator/disable","{\"password\":\"test-password-3928\"}",true).statusCode());
+        assertEquals(200,call("session",login+"}",true).statusCode());
+    }
+
+    @Test
+    void offlinePasswordRecoveryKeyIsSingleUseAndRevokesOldSessions() throws Exception {
+        signIn();
+        var key=call("account/reset-key","{\"password\":\"test-password-3928\"}",true);
+        String code=new tools.jackson.databind.ObjectMapper().readTree(key.body()).get("code").asString();
+        String request="{\"login\":\"admin\",\"password\":\"test-password-3928\",\"code\":\""+code+"\"}";
+        assertEquals(200,call("recover",request,true).statusCode());
+        assertEquals(400,call("recover",request,true).statusCode());
+        assertEquals(401,call("summary",null,false).statusCode());
+    }
+
+    private String authCode(String seed,long step) throws Exception {
+        byte[] key=new byte[20];
+        for(int i=0;i<160;i++) {
+            int v="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(seed.charAt(i/5));
+            key[i/8]|=(byte)(((v>>(4-i%5))&1)<<(7-i%8));
+        }
+        var mac=javax.crypto.Mac.getInstance("HmacSHA1");
+        mac.init(new javax.crypto.spec.SecretKeySpec(key,"HmacSHA1"));
+        var bytes=mac.doFinal(java.nio.ByteBuffer.allocate(8).putLong(step).array());
+        int value=java.nio.ByteBuffer.wrap(bytes,bytes[19]&15,4).getInt() & 0x7fffffff;
+        return String.format(Locale.ROOT,"%06d",value%1000000);
+    }
+
+    @Test
+    void callbackIsEncryptedAndIdempotent() {
+        db.update("INSERT INTO operators VALUES ('privateowner','unused','PROVIDER') ON CONFLICT DO NOTHING");
+        var body=new Community.Submission<>(new Offer(Item.MEAL,"Depot",BASE,9),"private phone");
+        var key=UUID.randomUUID();
+        var receipt=community.offer(()->"privateowner",key,body);
+        assertFalse(db.queryForObject("SELECT contact FROM submissions WHERE id=?",String.class,receipt.id()).contains("private phone"));
+        assertEquals(receipt,community.offer(()->"privateowner",key,body));
+        assertEquals("private phone",community.mine(()->"privateowner",Long.MAX_VALUE).getFirst().contact());
     }
 }

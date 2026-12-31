@@ -11,6 +11,7 @@ The application serves the production frontend and API on port 8080. It requires
 | DATABASE_URL | JDBC URL. For production, use the writer endpoint and verify the server identity with `sslmode=verify-full` and a mounted CA certificate. |
 | DATABASE_USER, DATABASE_PASSWORD | Runtime PostgreSQL credentials. Local username defaults to `sahara`. |
 | ADMIN_PASSWORD | Initial `admin` password on an empty database. Use a random 32-character value. Rotate it at first login. Omit it after provisioning. |
+| SAHARA_DATA_KEY | Required 32-byte random secret encoded as 64 hex characters. Supply the same key to all replicas. |
 | SECURE_COOKIES | Defaults to true. Compose overrides this for loopback. |
 | MAP_TILES | GRID, LOCAL or OSM. The cluster default GRID sends no tile traffic. LOCAL expects same-origin OSM-derived tiles. |
 | POOL_SIZE | Maximum application connections per process. Defaults to 16, set to 10 in Kubernetes. |
@@ -36,7 +37,7 @@ kubectl -n sahara get pods,hpa,pdb
 ```
 
 7. Connect the ClusterIP service to the site's TLS gateway. Adapt [the ingress example](../deploy/ingress.example.yaml) with your ingress class, verified hostname and TLS Secret. Redirect HTTP to HTTPS, restrict origins, discard untrusted forwarded headers, accept requests only through the gateway, and exclude `/actuator` from public routes. Configure the private tile service before using LOCAL. Limit request bodies to 16 KiB, including chunked bodies, and rate limit account creation, login, reset, and submission by source. Keep request bodies, cookies and map query strings out of access logs. Configure network policy for approved ingress, DNS and database connections only.
-8. Before opening traffic, rotate the initial administrator credential, create a second administrator for recovery and test a synthetic request through dispatch. Verify operator staffing, escalation contacts, retention policy, backup recovery, real traffic budgets and the response process for outages. Place privileged access behind additional identity controls when required. The application does not provide MFA or identity proofing.
+8. Before opening traffic, rotate the initial administrator credential, create a second administrator for recovery and test a synthetic request through dispatch. Verify operator staffing, escalation contacts, retention policy, backup recovery, real traffic budgets and the response process for outages. Place privileged access behind additional identity controls when required. Enroll privileged accounts with an authenticator. Identity proofing is an operator responsibility.
 
 ## Capacity and monitoring
 
@@ -84,3 +85,11 @@ Load [the Prometheus rules](../deploy/alerts.yaml) in a private monitoring syste
 ## Upgrade to 1.3
 
 Pause writes and stop all older processes before V6. Take a verified backup. Migration backfills a pickup for every existing reservation, dispatch and delivery. Reapply grants, then run checks.sql before enabling workers. Verify every client uses the allocations endpoint before dispatching split orders. After the first split assignment, older binaries cannot safely operate on the data. Use a forward fix or reconcile physical movements during an isolated restore.
+
+## Account protection and upgrade to 1.4
+
+Use the setup script for local installations or the server installer for Oracle. Both persist a new data key alongside the database settings on first use. For Kubernetes generate one with `openssl rand -hex 32` in a private terminal. Store it in the sahara-config Secret and make an independent encrypted backup. Losing this key makes encrypted data unreadable. Restarted services verify the key against the database. Never replace it in place. Rotation requires a controlled re-encryption migration.
+
+Stop earlier binaries before V7. Back up the database and settings, run migrations, refresh grants and deploy. New callback contacts and authenticator seeds are encrypted at the application boundary with AES-256-GCM. Old contacts are converted in batches. Verify `SELECT count(*) FROM submissions WHERE NOT protected_contact` reaches zero. Existing dumps, logs and old database pages may still contain plaintext. Restrict access and enforce retention. Other fields including labels and coordinates remain readable to the database. Do not put contact information into public descriptions or audit notes.
+
+Enroll an authenticator from Account security and save the one-time backup code privately. A password recovery key replaces the password only. It never removes an active second factor. After using a backup to sign in without the device, use the same session and password within ten minutes to disable the lost factor and enroll a replacement. Maintain a second administrator. Keep node clocks synchronized. Do not log request bodies, cookie values, codes or keys.
