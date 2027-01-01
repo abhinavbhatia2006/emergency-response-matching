@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, message } from './api'
 import { Modal } from './Forms'
+import { useStream } from './updatesTransport'
 
 type Update = { id: number; submissionId: number; action: string; createdAt: string }
 
@@ -102,9 +103,11 @@ export function Updates() {
       }
     }
     void sync()
-    const stream = typeof EventSource === 'undefined' ? null : new EventSource('/api/account/stream')
+    const stream = useStream(location.hostname, typeof EventSource !== 'undefined')
+      ? new EventSource('/api/account/stream')
+      : null
     if (stream) stream.onmessage = sync
-    const timer = setInterval(sync, 30000)
+    const timer = setInterval(sync, stream ? 30000 : 5000)
     document.addEventListener('visibilitychange', sync)
     return () => {
       active = false

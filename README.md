@@ -2,7 +2,7 @@
 
 [![Verify](https://github.com/abhinavbhatia2006/emergency-response-matching/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/abhinavbhatia2006/emergency-response-matching/actions/workflows/verify.yml)
 
-[API and matching rules](docs/api.md) · [Deployment and recovery](docs/operations.md) · [Oracle Cloud](docs/oracle.md) · [Release history](CHANGELOG.md)
+[API and matching rules](docs/api.md) · [Deployment and recovery](docs/operations.md) · [Cloudflare demo](deploy/demo/README.md) · [Release history](CHANGELOG.md)
 
 Sahara helps a relief team match requests with verified local supplies. Requesters and providers have private workspaces. Dispatchers review submissions, reserve stock and confirm handoffs.
 
@@ -61,6 +61,6 @@ End-to-end tests require Chrome and a disposable Compose installation with its i
 
 ## Release process
 
-Open one pull request per release branch. Require the integration, browser and load, Kubernetes, and Arm deployment jobs before merging. Keep the Maven version, Kubernetes image tag and Oracle installation command in sync. The release includes combined, [separate web and worker](docs/operations.md#separate-web-and-worker-pools) and [queue-scaled](docs/operations.md#queue-based-autoscaling) deployments. In a disposable cluster, CI stops all workers, verifies queued work resumes on restart, raises the web autoscaler minimum from three to four pods and checks pod replacement. It also verifies automatic rollback after a failed worker image update. Validate CPU-driven scaling separately with production metrics and representative load.
+Open one pull request per release branch. Require the integration, browser and load, Kubernetes, and HTTPS demo jobs before merging. Keep the Maven version and Kubernetes image tag in sync. The release includes combined, [separate web and worker](docs/operations.md#separate-web-and-worker-pools) and [queue-scaled](docs/operations.md#queue-based-autoscaling) deployments. In a disposable cluster, CI stops all workers, verifies queued work resumes on restart, raises the web autoscaler minimum from three to four pods and checks pod replacement. It also verifies automatic rollback after a failed worker image update. Validate CPU-driven scaling separately with production metrics and representative load.
 
 Tag the merged commit with its semantic version. The tag workflow packages the tested container archive, runnable JAR, deployment template and SHA-256 checksums as GitHub Actions artifacts. Promote those artifacts through staging and production using the [operations guide](docs/operations.md).

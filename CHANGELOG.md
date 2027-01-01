@@ -77,7 +77,7 @@
 
 ## 1.1.0
 
-- Added a single-host Oracle Cloud deployment for Arm with native PostGIS, automatic HTTPS, dedicated migration credentials and scheduled database backups.
+- Added dedicated migration credentials, TLS protection and database backups for single-host installations.
 - Added an Arm verification job for TLS, secure sign-in, database privileges, recovery and repeat deployment.
 
 ## 1.0.1

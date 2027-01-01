@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  oracle:
+  demo:
     needs: integration
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -27,8 +27,8 @@ jobs:
           sed -n '/^FROM eclipse-temurin:/,$p' Dockerfile | sed 's|COPY --from=service /sahara.jar .|COPY verified.jar sahara.jar|' > runtime.Dockerfile
           grep -q '^COPY verified.jar sahara.jar$' runtime.Dockerfile
           mv runtime.Dockerfile Dockerfile
-      - name: Verify Arm deployment, HTTPS and database recovery
-        run: bash deploy/oracle/verify.sh
+      - name: Verify HTTPS, restricted access and recovery without a public tunnel
+        run: bash deploy/demo/verify.sh
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -51,7 +51,6 @@ jobs:
         run: |
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
           grep -Fxq "    newTag: $version" deploy/kubernetes/base/kustomization.yaml
-          grep -Fq -- "--branch v$version --depth" docs/oracle.md
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

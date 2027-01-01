@@ -1,4 +1,4 @@
-{$SITE} {
+localhost {
     encode zstd gzip
     header -Server
     request_body {

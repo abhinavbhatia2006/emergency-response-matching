@@ -2,4 +2,3 @@ FROM postgres:17-trixie@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af
 RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-17-postgis-3 postgresql-17-postgis-3-scripts \
     && rm -rf /var/lib/apt/lists/*
-COPY init.sql /docker-entrypoint-initdb.d/01-roles.sql
