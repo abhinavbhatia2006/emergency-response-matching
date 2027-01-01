@@ -3,11 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -m)" == aarch64 && ! -e private ]]
 export COMPOSE_PROJECT_NAME="sahara-test-$GITHUB_RUN_ID"
-bash -n install.sh
-systemd-analyze verify ./sahara-backup.service ./sahara-backup.timer
-dc() { docker compose --env-file private/settings "$@"; }
+dc() { docker compose --env-file private/settings -f compose.yaml -f ci.yaml "$@"; }
 trap 'dc down -v --remove-orphans' EXIT
-bash cloud.sh deploy localhost
+python3 demo.py verify-local
 dc exec -T edge cat /data/caddy/pki/authorities/local/root.crt > private/ca.pem
 get() { curl -sS --cacert private/ca.pem "$@"; }
 get --retry 5 --retry-connrefused -f https://localhost/ | grep -qi sahara
@@ -45,6 +43,6 @@ for i in {1..30}; do
     if get -fb private/cookies https://localhost/api/requests | grep -q RESERVED; then break; fi
     sleep 1
 done
-SAHARA_DRILL_FIXTURE=1 bash cloud.sh drill
-bash cloud.sh deploy localhost
+python3 demo.py verify-restore
+python3 demo.py verify-local
 get --retry 5 --retry-connrefused -fb private/cookies https://localhost/api/session | grep -q ADMIN

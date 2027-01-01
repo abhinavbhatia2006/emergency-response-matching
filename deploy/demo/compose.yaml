@@ -1,7 +1,7 @@
-name: sahara-cloud
+name: sahara-demo
 
 x-common: &common
-  restart: unless-stopped
+  restart: 'no'
   logging:
     driver: local
     options:
@@ -11,7 +11,7 @@ x-common: &common
 services:
   db:
     <<: *common
-    build: ./database
+    image: postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6
     environment:
       POSTGRES_DB: sahara
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -20,6 +20,7 @@ services:
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     volumes:
       - data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/20-roles.sql:ro
     networks: [backend]
     shm_size: 256m
     healthcheck:
@@ -30,7 +31,7 @@ services:
 
   migrate:
     profiles: [maintenance]
-    image: sahara-cloud-service:local
+    image: sahara-demo-service:local
     command: ["--migrate"]
     networks: [backend]
     environment:
@@ -41,7 +42,7 @@ services:
   app:
     <<: *common
     build: ../..
-    image: sahara-cloud-service:local
+    image: sahara-demo-service:local
     pull_policy: never
     depends_on:
       db:
@@ -53,7 +54,7 @@ services:
       DATABASE_PASSWORD: ${APP_PASSWORD:?}
       ADMIN_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
       SPRING_FLYWAY_ENABLED: "false"
-      SERVER_FORWARD_HEADERS_STRATEGY: native
+      SPRING_PROFILES_ACTIVE: public-edge
       SAHARA_DATA_KEY: ${SAHARA_DATA_KEY:?}
       MATCHING_ENABLED: ${MATCHING_ENABLED:-true}
       MATCHING_WORKERS: ${MATCHING_WORKERS:-1}
@@ -61,7 +62,6 @@ services:
       TRACE_EXPORT: ${TRACE_EXPORT:-false}
       TRACE_ENDPOINT: ${TRACE_ENDPOINT:-http://127.0.0.1:4318/v1/traces}
       TRACE_SAMPLE_RATE: ${TRACE_SAMPLE_RATE:-0.05}
-      SAHARA_METRICS_TOKEN: ${SAHARA_METRICS_TOKEN:-}
       SAHARA_SMTP_HOST: ${SAHARA_SMTP_HOST:-}
       SAHARA_SMTP_PORT: ${SAHARA_SMTP_PORT:-587}
       SAHARA_SMTP_USER: ${SAHARA_SMTP_USER:-}
@@ -69,7 +69,7 @@ services:
       SAHARA_MAIL_FROM: ${SAHARA_MAIL_FROM:-}
       SECURE_COOKIES: "true"
       MAP_TILES: OSM
-    mem_limit: 3g
+    mem_limit: 768m
     read_only: true
     tmpfs:
       - /tmp:size=64m
@@ -77,28 +77,24 @@ services:
     security_opt: [no-new-privileges:true]
     stop_grace_period: 35s
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health/readiness"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 4s
       timeout: 3s
       retries: 35
       start_period: 30s
 
-  edge:
+  tunnel:
     <<: *common
-    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [public]
+    image: cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://app:8080"]
+    networks: [frontend]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     depends_on:
       app:
         condition: service_healthy
-    networks: [frontend]
-    ports:
-      - "${BIND_IP:-0.0.0.0}:80:80"
-      - "${BIND_IP:-0.0.0.0}:443:443"
-    environment:
-      SITE: ${SITE:?}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - tls:/data
-      - config:/config
 
 networks:
   frontend:
@@ -106,5 +102,3 @@ networks:
     internal: true
 volumes:
   data:
-  tls:
-  config:

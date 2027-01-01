@@ -92,7 +92,7 @@ Pause writes and stop all older processes before V6. Take a verified backup. Mig
 
 ## Account protection and upgrade to 1.4
 
-Use the setup script for local installations or the server installer for Oracle. Both persist a new data key alongside the database settings on first use. For Kubernetes generate one with `openssl rand -hex 32` in a private terminal. Store it in the sahara-config Secret and make an independent encrypted backup. Losing this key makes encrypted data unreadable. Restarted services verify the key against the database. Never replace it in place. Rotation requires a controlled re-encryption migration.
+Use the setup script for local installations or the demo launcher for a temporary Cloudflare URL. Both persist a new data key alongside the database settings on first use. For Kubernetes generate one with `openssl rand -hex 32` in a private terminal. Store it in the sahara-config Secret and make an independent encrypted backup. Losing this key makes encrypted data unreadable. Restarted services verify the key against the database. Never replace it in place. Rotation requires a controlled re-encryption migration.
 
 Stop earlier binaries before V7. Back up the database and settings, run migrations, refresh grants and deploy. New callback contacts and authenticator seeds are encrypted at the application boundary with AES-256-GCM. Old contacts are converted in batches. Verify `SELECT count(*) FROM submissions WHERE NOT protected_contact` reaches zero. Existing dumps, logs and old database pages may still contain plaintext. Restrict access and enforce retention. Other fields including labels and coordinates remain readable to the database. Do not put contact information into public descriptions or audit notes.
 
@@ -106,7 +106,7 @@ Allow unbuffered text/event-stream responses through the gateway. Keep idle time
 
 ### Optional mail delivery
 
-Leave SAHARA_SMTP_HOST empty to disable outbound mail. For authenticated SMTP, supply SAHARA_SMTP_HOST, SAHARA_SMTP_PORT (default 587), SAHARA_SMTP_USER, SAHARA_SMTP_PASSWORD and SAHARA_MAIL_FROM through the runtime secret. For the single server use deploy/oracle/private/settings. For local testing use the ignored .env. Allow egress only to the approved SMTP endpoint. STARTTLS and server identity validation are required. Confirm the sender domain and sending quota with the provider. Test delivery using an operator-controlled inbox before enabling user access. External delivery and provider pricing depend on that service.
+Leave SAHARA_SMTP_HOST empty to disable outbound mail. For authenticated SMTP, supply SAHARA_SMTP_HOST, SAHARA_SMTP_PORT (default 587), SAHARA_SMTP_USER, SAHARA_SMTP_PASSWORD and SAHARA_MAIL_FROM through the runtime secret. For local testing use the ignored .env. Allow egress only to the approved SMTP endpoint. STARTTLS and server identity validation are required. Confirm the sender domain and sending quota with the provider. Test delivery using an operator-controlled inbox before enabling user access. External delivery and provider pricing depend on that service.
 
 The queue stores encrypted codes, and verified addresses are encrypted separately. Status emails contain no case details. Verification and reset jobs expire after 15 minutes, updates after one day. Delivery uses two concurrent slots per replica and two-minute leases. A crash after SMTP acceptance can produce a duplicate. An in-flight message may still arrive after opting out. SMTP acceptance does not establish inbox delivery.
 
@@ -140,7 +140,7 @@ Set the worker replica count in `deploy/isolated/worker/role.yaml` based on sust
 
 Enable secure cookies on every public instance. With SECURE_COOKIES=true (the default), administrators and dispatchers must enroll an authenticator. The insecure workstation profile is for loopback tests only. Before upgrading, enroll two administrators separately and store their backup codes offline. Perform initial enrollment privately, before exposing the gateway. Limit access to staff account provisioning. An attacker who acquires an initial password before the operator could enroll a different device. Verify the operator independently and issue fresh credentials if enrollment is in doubt.
 
-AUTH_CONCURRENCY defaults to eight in-flight password, recovery and account operations per replica. Excess requests receive 503 with Retry-After. Tune against CPU capacity and preserve the edge rate limits. Confirm the dashboard and team endpoints return 403 to a new unenrolled privileged account. Deployment verification on Arm exercises this sequence over HTTPS.
+AUTH_CONCURRENCY defaults to eight in-flight password, recovery and account operations per replica. Excess requests receive 503 with Retry-After. Tune against CPU capacity and preserve the edge rate limits. Confirm the dashboard and team endpoints return 403 to a new unenrolled privileged account. The HTTPS demo job exercises this sequence over HTTPS.
 
 ## Service indicators and incident response
 
