@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: sahara-relief
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: deploy/free-hosting
+    autoDeployTrigger: "off"
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: render
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:ActiveProcessorCount=1 -XX:+UseSerialGC -Xms32m -Xmx224m -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=48m -Xss512k -XX:TieredStopAtLevel=1"
+      - key: AUTH_CONCURRENCY
+        value: "2"
+      - key: MAP_TILES
+        value: OSM
+      - key: NEON_HOST
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: SAHARA_DATA_KEY
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
